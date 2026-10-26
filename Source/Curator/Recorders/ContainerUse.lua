@@ -204,6 +204,8 @@ local handlers = {
   ENCOUNTER_LOOT_RECEIVED = function() ContainerUse.OnOtherGain() end,
   BONUS_ROLL_RESULT = function() ContainerUse.OnOtherGain() end,
   PLAYER_REGEN_DISABLED = ContainerUse.OnOtherGain,
+  -- a loading screen can swallow a window's hide event: none is open after it
+  PLAYER_ENTERING_WORLD = function() wipe(open) end,
   -- a craft's products land in the bags too, and gear put on or taken off
   -- moves items in and out of them (Task #423)
   PLAYER_EQUIPMENT_CHANGED = function() ContainerUse.OnOtherGain() end,

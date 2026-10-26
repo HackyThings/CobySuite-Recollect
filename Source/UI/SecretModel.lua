@@ -948,7 +948,6 @@ function Model.Build(itemID, owner, pick, list, read)
   local summary, secret = read.summary, read.secret
   model.name = summary.name or pick.name or "A secret"
   model.complete = summary.complete == true
-  model.rewardItem = secret.teaches and secret.teaches[1] and secret.teaches[1].id or nil
   model.rewards = #summary.things > 0 and RewardsLine(summary.things) or nil
   model.rewardRows = RewardRows(summary.things)
   model.anyOrder = summary.anyOrder
@@ -1148,14 +1147,6 @@ function Model.Signature(model)
       table.concat(words, "|"))
   end
   return table.concat(parts, "\30")
-end
-
--- Icon(model): the reward item's icon (no caller since the stage headers dropped their icon, Task #430)
-function Model.Icon(model)
-  local itemID = model.rewardItem
-  if not itemID then return nil end
-  local ok, icon = pcall(seams.ItemIcon, itemID)
-  return ok and icon or nil
 end
 
 -------------------------------------------------------------------------------

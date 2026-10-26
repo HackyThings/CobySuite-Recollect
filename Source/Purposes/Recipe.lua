@@ -30,20 +30,24 @@ R.Register({
       result.useAccounted = true
       return result
     end
+    if not ctx.live and ctx.otherCharacter then
+      return R.Unknown("Recipe; whether it's known is checked only on the character logged in", nil, "character")
+    end
+    -- a tooltip read before the recipe's spell loads has no Use line, and may
+    -- lack "Already known" too (contract rule 14): a bag slot's as well as
+    -- the link's (Task #535)
+    if ctx.facts.spellLoading then return R.Unknown("Recipe; its tooltip is still loading", nil, "loading") end
+    if ctx.facts.spellFailed then return R.Unknown("Recipe; its tooltip can't be loaded", nil, "unreadable") end
     local tip
     if ctx.live then
       tip = ctx.Tooltip()
-    elseif ctx.otherCharacter then
-      return R.Unknown("Recipe; whether it's known is checked only on the character logged in", nil, "character")
+    elseif ctx.LinkTooltip then
+      tip = ctx.LinkTooltip()   -- read once for this evaluation, shared with the stored row's tooltip
     else
-      -- a link tooltip read before the recipe's spell loads has no Use line,
-      -- and may lack "Already known" too (contract rule 14)
-      if ctx.facts.spellLoading then return R.Unknown("Recipe; its tooltip is still loading", nil, "loading") end
-      if ctx.facts.spellFailed then return R.Unknown("Recipe; its tooltip can't be loaded", nil, "unreadable") end
       tip = Recollect.Facts.Tooltip.FromLink(ctx.stack.link)
-      if tip and ctx.facts.hasSpell ~= false and type(tip.useText) ~= "string" then
-        return R.Unknown("Recipe; its tooltip read shows no Use line yet", nil, "loading")
-      end
+    end
+    if tip and ctx.facts.hasSpell ~= false and type(tip.useText) ~= "string" then
+      return R.Unknown("Recipe; its tooltip read shows no Use line yet", nil, "loading")
     end
     if not tip then return R.Unknown("Recipe; its tooltip can't be read") end
     if tip.known then

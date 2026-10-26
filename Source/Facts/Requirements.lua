@@ -10,6 +10,9 @@
 --     "partOf"): every part, with how many of each
 --   * a step of a secret that takes the item (Facts.Secrets): every item the
 --     step takes, with how many of each; only a secret still in the game
+-- Every combine and secret serves the owner (Relations.Applies,
+-- Secrets.Applies): one gone from the game, or for another faction, class
+-- or race, is left out (rule 32, Task #535).
 -- Each requirement once (Task #464): a known use or a secret's step whose
 -- parts a combine (or an earlier record) already lists is left out, and so
 -- is one whose only part is one copy of the item itself.
@@ -176,7 +179,9 @@ function Requirements.For(itemID, owner, relations)
   for _, entry in ipairs(Secrets and Secrets.Uses(itemID) or {}) do
     local secret = Secrets.Get(entry.sid)
     local step = secret and Secrets.StepOf(secret, entry.step)
-    if step and entry.role == "input" and #step.takes > 0 and not secret.routeFlags:find("x", 1, true) then
+    -- a secret no longer in the game, or for another faction, class or race,
+    -- is no use this character has (rule 32, Task #535)
+    if step and entry.role == "input" and #step.takes > 0 and Secrets.Applies(secret, owner) == true then
       local parts = {}
       for _, ref in ipairs(step.takes) do parts[#parts + 1] = Requirements.Part(ref.id, ref.count) end
       local states = Secrets.Steps(secret, owner)
@@ -193,7 +198,8 @@ function Requirements.For(itemID, owner, relations)
         and Relations.Applies(relation, owner) == true then
       records[#records + 1] = { kind = "combine", product = relation.id,
         parts = { Requirements.Part(itemID, relation.count or 1) } }
-    elseif relation.kind == "partOf" and Recollect.Utilities.IsPositiveID(relation.id) then
+    elseif relation.kind == "partOf" and Recollect.Utilities.IsPositiveID(relation.id)
+        and Relations.Applies(relation, owner) == true then
       local parts = {}
       for _, part in ipairs(relation.parts) do parts[#parts + 1] = Requirements.Part(part.itemID, part.count) end
       records[#records + 1] = { kind = "combine", product = relation.id, parts = SortParts(parts) }

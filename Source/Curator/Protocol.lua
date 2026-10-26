@@ -42,6 +42,18 @@
 -- receiver that decompresses without a bound can be made to expand a small
 -- payload without end).
 --
+-- Pull sessions (Task #519, also an addition inside protocol 2): a curator
+-- that keeps one pull's blocks together lists SESSION_CAP in its R's caps,
+-- and the author's Q to it carries a 7th field, "1" for the first block of
+-- a pull and "0" for a later one. Such a curator marks nothing sent until
+-- the K of the pull's last block (its S said more:0), or an X saying
+-- STOP_REASON (the author keeps what he has), says one line when the pull
+-- starts and one thank-you at its end, and refuses a "0" it holds no pull
+-- for with S "refused:restart". An X saying ABORT_REASON drops the pull
+-- unmarked, and an N for a pull it doesn't hold is answered with an X
+-- saying LOST_REASON. A curator without the cap gets today's Q and marks
+-- each block at its K.
+--
 -- The encoding calls go through Protocol.seams (the offline suites script
 -- them). Nothing here sends; Transport does.
 -------------------------------------------------------------------------------
@@ -96,13 +108,19 @@ Protocol.KIND_WORDS = { H = "a presence check", R = "a presence answer", O = "an
 
 -- How many fields each type has after the header (a D's or B's payload is
 -- last); fewer are read too (SHAPES' older): an R of 14 (before Task #419)
--- or 12 (before Task #299), a Q and an S of 5 (a plain pull)
-Protocol.FIELDS = { H = 6, R = 15, O = 5, Q = 6, S = 6, D = 3, B = 3, N = 2, K = 3, V = 5, X = 2, L = 1 }
+-- or 12 (before Task #299), a Q of 6 (no pull session) or 5 (a plain pull
+-- too), an S of 5 (a plain pull)
+Protocol.FIELDS = { H = 6, R = 15, O = 5, Q = 7, S = 6, D = 3, B = 3, N = 2, K = 3, V = 5, X = 2, L = 1 }
 
 -- The codecs (Task #419): "z" Deflate then Base64 in D parts, "b" Deflate
 -- in the binary form in B parts. CAPS is what this client's curator side
 -- advertises in R when it can compress (CanCompress)
 Protocol.CAPS = "bz"
+-- The pull-session cap (Task #519) and the reasons an X carries for it
+Protocol.SESSION_CAP = "s"
+Protocol.STOP_REASON = "stopped by author"
+Protocol.ABORT_REASON = "aborted by author"
+Protocol.LOST_REASON = "no such collection"
 
 Protocol.seams = {
   Serialize = function(value) return C_EncodingUtil.SerializeCBOR(value) end,
@@ -122,11 +140,11 @@ Protocol.seams = {
   Xor = function(a, b) return bit.bxor(a, b) end,
 }
 
--- Caps(): the codecs this client's curator side can send ("" when it can't
--- compress)
+-- Caps(): the codecs this client's curator side can send (none when it
+-- can't compress), then SESSION_CAP
 function Protocol.Caps()
   local ok, can = pcall(Protocol.seams.CanCompress)
-  return ok and can == true and Protocol.CAPS or ""
+  return (ok and can == true and Protocol.CAPS or "") .. Protocol.SESSION_CAP
 end
 
 -- IsCodec(codec): a codec a Q may name
@@ -297,9 +315,10 @@ Protocol.SHAPES = {
     REQUESTS, INSTANCE, Protocol.IsZone, CAPS, older = { 14, 12 } },
   O = { to = TO_AUTHOR, Protocol.IsCuratorID, VERSION_TEXT, VERSION_TEXT, FORMAT, Digits(3) },
   L = { to = TO_AUTHOR, Protocol.IsCuratorID },
-  -- request, outdated, store, pinned, large, then (Task #419) the codec: a
-  -- plain pull's Q stops after large
-  Q = { to = TO_CURATOR, Protocol.IsRequest, FLAG, Protocol.IsStore, FLAG, FLAG, CODEC, older = { 5 } },
+  -- request, outdated, store, pinned, large, then (Task #419) the codec,
+  -- then (Task #519) whether it starts a pull: a Q to a curator without
+  -- the session cap stops after the codec, a plain one after large
+  Q = { to = TO_CURATOR, Protocol.IsRequest, FLAG, Protocol.IsStore, FLAG, FLAG, CODEC, FLAG, older = { 6, 5 } },
   -- request, parts, bytes, checksum, info, then (a compressed pull only)
   -- the CBOR's size before compression
   S = { to = TO_AUTHOR, Protocol.IsRequest, Digits(6), Digits(9), Optional(CHECKSUM), Info, Digits(6), older = { 5 } },

@@ -493,7 +493,8 @@ end
 frame:SetScript("OnEvent", function(_, event, a, b)
   if event == "ITEM_DATA_LOAD_RESULT" then
     -- every item load in the client: nothing to do unless an item waits
-    if next(state.pending or {}) == nil or Host.IsSecret(a) then return end
+    local pending = state.pending
+    if pending == nil or next(pending) == nil or Host.IsSecret(a) then return end
     local ok, err = pcall(NoInfo.OnLoadResult, a, b)
     if not ok then Host.Log("No-info recorder %s failed: %s", event, tostring(err)) end
     return

@@ -9,32 +9,34 @@
 --                       band cut it, and the verdict note (the band,
 --                       Detail.Keep, a suggestion for an item held,
 --                       carries a short why, Detail.Brief, the recovery
---                       step and the Tip); WHAT IT'S FOR, opening
---                       with what the item is (FOR.Explain; the game's own
---                       filing of it only when it names an added patch;
---                       the verdict's whole reason under it when the band
---                       left some out and no line of uses says it),
---                       then its groups of uses (with the endeavor's tasks
---                       that name it, and, when every use is gone, what they
---                       were: the No longer available tab summed up as the
---                       panel sums it; one line per Warcraft secret it is
---                       used in, whose name is a link to the Secret tab),
---                       ACHIEVEMENTS (with their metas),
+--                       step and the Tip); SUMMARY (WHAT IT'S FOR until
+--                       Task #471), opening with what the item is
+--                       (FOR.Explain; the game's own filing of it only when
+--                       it names an added patch; the verdict's whole reason
+--                       under it when the band left some out and no line of
+--                       uses says it), then its groups of uses (with the
+--                       endeavor's tasks that name it, and, when every use
+--                       is gone, what they were: the No longer available
+--                       tab summed up as the panel sums it; one line per
+--                       Warcraft secret it is used in, whose name is a link
+--                       to the Secret tab), ACHIEVEMENTS (with their metas),
 --                       HOW TO GET MORE (the season tag and the patch that
---                       removed it first; what crafting it takes), GUIDE NOTES (UI.
---                       UsedFor.NoteLines), WHAT YOU HAVE; every check with
---                       its reason. Each titled section is a header like
---                       the feature guide's that opens and closes (Sections,
---                       below). Every name the Overview, the checks and
---                       the header's reason use that the game links is a
---                       real link (Links in the text, below). A section
---                       names its rows, never a count alone, what is still
---                       to get or do first; rows that read alike are one
---                       line; the rest is a container whose plus button lists
---                       them in an indented box, a slice at a time (Lists in
---                       the Overview, below; items 4a and 10). An older
---                       system's line (Purposes.Legacy) leads WHAT IT'S FOR's
---                       lines, under the explanation
+--                       removed it first; what crafting it takes), GUIDE
+--                       NOTES (UI.UsedFor.NoteLines), WHAT YOU HAVE. There
+--                       is no CHECKS section: every check with its reason is
+--                       the answer band's hover ("Why this answer"). Each
+--                       titled section is a header like the feature guide's
+--                       that opens and closes (Sections, below). Every name
+--                       the Overview, the band's hover and the header's
+--                       reason use that the game links is a real link
+--                       (Links in the text, below). A section names its
+--                       rows, never a count alone, what is still to get or
+--                       do first; rows that read alike are one line; the
+--                       rest is a container whose plus button lists them in
+--                       an indented box, a slice at a time (Lists in the
+--                       Overview, below; items 4a and 10). An older system's
+--                       line (Purposes.Legacy) leads SUMMARY's lines, under
+--                       the explanation
 --   Secret              a panel of its own, not a table (UI.SecretPanel;
 --                       Tasks #407 and #430): its own compact header in
 --                       place of the window's, a step explorer and a reader
@@ -92,44 +94,49 @@ Recollect.UI.DetailWindow = Detail
 local U = CobySuite_Recollect.Utilities
 local Config = Recollect.Config
 
-local BUTTON_NAME = "RecollectPinButton"
-local WINDOW_NAME = "RecollectDetailWindow"
-local WIDTH, HEIGHT = 780, 580
-local PAD = 12
-local TOP = 30
-local HEADER_GAP = 4         -- between the header and what's under it
+-- The window's names and layout, the table rows' pool and the timings: one
+-- table, not file locals (Task #535: this file's main chunk was at Lua 5.1's
+-- 200-local limit)
+local LAYOUT = {
+  BUTTON_NAME = "RecollectPinButton",
+  WINDOW_NAME = "RecollectDetailWindow",
+  WIDTH = 780, HEIGHT = 580,
+  PAD = 12,
+  TOP = 30,
+  HEADER_GAP = 4,         -- between the header and what's under it
+  OVERVIEW_TOP = 3,       -- the Overview's first line starts this far down: the scroll frame clips
+                          -- whatever reaches past its top, and tall letters rise above their line
+  BULLET = 6,
+  INDENT = 14,
+  LINE_GAP = 4,
+  SECTION_GAP = 10,
+  -- a state icon's size, room above a group's title inside a section (Group),
+  -- the lines under it, the sections' tiles (width, height, gap, icon; the
+  -- fewest entries that get tiles, room above them), and an achievement's
+  -- progress bar (width, height)
+  STATE_ICON = 12, GROUP_GAP = 8, GROUP_INDENT = 12, TILE_W = 128, TILE_H = 38, TILE_GAP = 6, TILE_ICON = 24,
+  BAR_W = 220, BAR_H = 4, TILES_MIN = 6, TILES_GAP = 6,
+  MAP_BUTTONS = 16,
+  MAP_WIDTH = 18,     -- the waypoint button: the world map's own pin
+  MAP_HEIGHT = 18,    -- the tables' waypoint button
+  LINE_MAP = 13,      -- the Overview's: no taller than a line of text, so rows with and
+                      -- without a pin keep one spacing (Cobanyte, 2026-09-28)
+  PIN_ATLAS = "Waypoint-MapPin-Untracked", PIN_HIGHLIGHT = "Waypoint-MapPin-Highlight",
+  POOL = 44,           -- table rows: the tallest window shows no more
+  ROW_HEIGHT = 20,
+  APPLY_EVERY = 0.3,   -- seconds between table updates while rows load
+  VERDICT_EVERY = 2,   -- seconds between reads of the pinned copy's verdict
+  NAME_REPAINTS = 12,  -- repaints for creature names still loading, per item shown
+}
 -- The header and its answer band: the item's icon, the header's height
 -- above the band, the band's icon, padding above and below its text, least
 -- height, most lines, and how strongly the answer's color tints it
 local HERO = { ICON = 40, H = 50, BAND_ICON = 16, BAND_PAD = 7, BAND_MIN = 30, BAND_LINES = 2, BAND_TINT = 0.13 }
 local KEEP_ICONS   -- each answer's icon (set beside Detail.Keep)
-local OVERVIEW_TOP = 3       -- the Overview's first line starts this far down: the scroll frame clips
-                             -- whatever reaches past its top, and tall letters rise above their line
-local BULLET = 6
-local INDENT = 14
-local LINE_GAP = 4
-local SECTION_GAP = 10
--- a state icon's size, room above a group's title inside a section (Group),
--- the lines under it, the sections' tiles (width, height, gap, icon; the
--- fewest entries that get tiles, room above them), and an achievement's
--- progress bar (width, height)
-local LAYOUT = { STATE_ICON = 12, GROUP_GAP = 8, GROUP_INDENT = 12, TILE_W = 128, TILE_H = 38, TILE_GAP = 6, TILE_ICON = 24,
-  BAR_W = 220, BAR_H = 4, TILES_MIN = 6, TILES_GAP = 6 }
-local MAP_BUTTONS = 16
-local MAP_WIDTH = 18     -- the waypoint button: the world map's own pin
-local MAP_HEIGHT = 18    -- the tables' waypoint button
-local LINE_MAP = 13      -- the Overview's: no taller than a line of text, so rows with and
-                         -- without a pin keep one spacing (Cobanyte, 2026-09-28)
-local PIN_ATLAS, PIN_HIGHLIGHT = "Waypoint-MapPin-Untracked", "Waypoint-MapPin-Highlight"
-local POOL = 44           -- table rows: the tallest window shows no more
-local ROW_HEIGHT = 20
-local APPLY_EVERY = 0.3   -- seconds between table updates while rows load
-local VERDICT_EVERY = 2   -- seconds between reads of the pinned copy's verdict
-local NAME_REPAINTS = 12  -- repaints for creature names still loading, per item shown
 
 local seams = {
   InCombat = function() return InCombatLockdown() end,
-  Bind = function(owner, key) SetOverrideBindingClick(owner, true, key, BUTTON_NAME) end,
+  Bind = function(owner, key) SetOverrideBindingClick(owner, true, key, LAYOUT.BUTTON_NAME) end,
   Clear = function(owner) ClearOverrideBindings(owner) end,
   Now = function() return GetTime() end,
   -- A click on a link, as the chat frame makes it: SetItemRef(link data,
@@ -171,10 +178,17 @@ local seams = {
       if not C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(mapID, x, y)) then return nil end
       return C_Map.GetUserWaypointHyperlink()
     end)
-    pcall(function()
+    -- each half of the restore on its own, so a failed waypoint put back
+    -- still puts the tracking back (Task #535)
+    local okW, errW = pcall(function()
       if had then C_Map.SetUserWaypoint(had) else C_Map.ClearUserWaypoint() end
+    end)
+    local okT, errT = pcall(function()
       if C_SuperTrack.IsSuperTrackingUserWaypoint() ~= tracked then C_SuperTrack.SetSuperTrackedUserWaypoint(tracked) end
     end)
+    if not (okW and okT) then
+      Recollect.Debug.Warn("UI", "Map pin link: your waypoint couldn't be put back: %s", table.concat({ okW and "" or tostring(errW), okT and "" or tostring(errT) }, " "))
+    end
     return ok and link or nil
   end,
   -- The game's context menu at the cursor (Blizzard_Menu's MenuUtil)
@@ -552,7 +566,15 @@ local function RowLine(row, withPlace)
   local text = ("%s: %s"):format(label, name)
   -- the sources of data format 4 read as the panel's lines do
   if row.kind == "renownReward" then
-    text = Recollect.UI.UsedFor.RenownWords(row.level, name)
+    -- a covenant's row names its covenant even when it was never resolved (a route for another class; q517-01 r3
+    -- read "the faction 0 covenant's"), and "a covenant's" when its name can't be read
+    local who = name
+    if row.covenant then
+      who = row.covenantName or select(2, Recollect.UI.UsedFor.CovenantRenown(row.covenant, row.level, false))
+    end
+    text = Recollect.UI.UsedFor.RenownWords(row.level, who, row.covenant)
+  elseif row.what == "torghast" and row.whole then
+    text = name   -- words that stand alone: "Torghast, on layer 6 or higher", never "Torghast: Torghast, ..."
   elseif row.kind == "blackMarket" then
     text = Recollect.UI.UsedFor.parts.BLACK_MARKET_TEXT
   elseif row.kind == "tradingPost" then
@@ -573,6 +595,13 @@ local function RowLine(row, withPlace)
   elseif withPlace and row.what == "encounter" then
     local instance = data.Where(row)   -- the boss's dungeon or raid
     if instance then text = ("%s (%s)"):format(text, instance) end
+  end
+  -- a garrison work order (Task #521): the NPC taking it, then the order's input item, heard as an item link
+  if row.kind == "activityReward" and row.input then
+    local input = Recollect.Facts.Item.Name(row.input)
+    if type(input) ~= "string" or input == "" then input = nil end
+    text = ("%s, for %s"):format(text, input or ("item " .. tostring(row.input)))
+    if input then HeardLinks({ { kind = "item", id = row.input, text = input } }, links) end
   end
   local cut = #text
   if row.stateText then
@@ -645,7 +674,11 @@ end
 -- recipe index when that count fits in it; a count above it, or recipes
 -- known that the data doesn't list, read as the panel's own line ("Used in
 -- 21 of your recipes (21 Blacksmithing)"). The index's rows stay on the
--- Crafting tab and never add a count of their own here.
+-- Crafting tab. Second, how many recipes the lines count (DetailData's
+-- RecipeCount: the data's, or the ones you know when that is more), for the
+-- group's count to add (Task #517: "Crafting with it: 1" sat above "Used in
+-- 21 of your recipes"); third, the line that names that count, which
+-- FOR.Split ends with the group's other crafts.
 local function ReagentLines(rows)
   local data = Data()
   local count, order, total, known, other, making, unnamed = {}, {}, 0, {}, {}, 0, 0
@@ -668,7 +701,7 @@ local function ReagentLines(rows)
     end
   end
   local yours, yourWords = YourRecipes(rows)
-  local lines = {}
+  local lines, counted = {}, nil
   if total > 0 then
     table.sort(order, function(a, b)
       if count[a] ~= count[b] then return count[a] > count[b] end
@@ -682,20 +715,25 @@ local function ReagentLines(rows)
     if yours > 0 and yours <= total then head = ("%s; you know %d of them"):format(head, yours) end
     if making > 0 then head = ("%s; %d %s something you don't have yet"):format(head, making, making == 1 and "makes" or "make") end
     lines[1] = Group(head)
+    counted = lines[1]
   end
   if yours > 0 and (total == 0 or yours > total) then
     -- a group of its own when no recipe count heads the lines
     local text = ("Used in %d of your %s (%s)"):format(yours, yours == 1 and "recipe" or "recipes", yourWords)
     lines[#lines + 1] = total == 0 and Group(text) or Plain(text)
+    counted = lines[#lines]
+    counted.join = ", plus"
   end
-  if total == 0 then return lines end
+  -- the recipes these lines count, which the group's count adds to its other crafts, as the tab's label does
+  local more = data.RecipeCount(rows)
+  if total == 0 then return lines, more, counted end
   -- the recipes you know, then the rest, what they make still to get first
   local ordered = known
   for _, row in ipairs(Fold.Ordered(other)) do ordered[#ordered + 1] = row end
   local named, nextIndex = Fold.Take(ordered, 1, MAX_RECIPES, RecipeLine)
   for _, line in ipairs(named) do lines[#lines + 1] = line end
   Fold.Container(lines, "for:reagent", ordered, nextIndex, "crafting", RecipeLine)
-  return lines
+  return lines, more, counted
 end
 
 -- Every use gone (item 7): what the No longer available tab held, counted as
@@ -817,7 +855,7 @@ local function ItemTip(model, itemID)
   return tip
 end
 
--- WHAT IT'S FOR (Cobanyte, 2026-09-28: it explains the item, spelled out,
+-- SUMMARY, WHAT IT'S FOR until Task #471 (Cobanyte, 2026-09-28: it explains the item, spelled out,
 -- and never lists what crafting the item takes, which is HOW TO GET MORE's):
 -- per group (what it buys, quests and places, crafting with it, what a use
 -- takes) how many uses it holds and how many are still open, then its rows
@@ -831,13 +869,17 @@ local FOR = {}
 function FOR.IsCraft(row) return row.record ~= nil and row.record.kind == "craft" end
 function FOR.IsAchievement(row) return row.what == "achievement" end
 
--- The rows a group's count names: a reagent's recipes and the recipe index
--- have ReagentLines' words
+-- The rows a group lists: a reagent's recipes and the recipe index have
+-- ReagentLines' words
 function FOR.Counted(row) return row.kind ~= "reagentOf" and row.kind ~= "index" end
+-- The rows a group's count counts: an alt's scan is listed but, a note about
+-- recipes, never counted (DetailData's CraftCounted, as the tab's label counts)
+function FOR.Tallied(row) return Data().CraftCounted(row) end
 function FOR.RowLine(row) return RowLine(row, true) end
 
 -- Each group's word in the short summary ("Leads to 1 collectible; crafting 1; uses 1")
-FOR.SHORT = { buys = "buys", quests = "quests and places", contents = "contents", crafting = "crafting", takes = "uses" }
+FOR.SHORT = { buys = "buys", quests = "quests and places", contents = "contents", crafting = "crafting", takes = "uses",
+  orders = "work orders" }
 
 FOR.GROUPS = {
   { key = "buys", tab = "buys", label = "Buys" },
@@ -846,7 +888,9 @@ FOR.GROUPS = {
     return not FOR.IsAchievement(row) and not (row.what == "object" and j.covered and j.covered[row.objectID]) end },
   -- what opening it can give (Task #469: its own group, never counted as crafting)
   { key = "contents", tab = "contents", label = "What's inside" },
-  { key = "crafting", tab = "crafting", label = "Crafting with it" },
+  { key = "crafting", tab = "crafting", label = "Crafting with it", keep = function(row) return row.kind ~= "workOrder" end },
+  -- what the garrison work orders it is the input of give (Task #521: their own group, on the Crafting tab)
+  { key = "orders", tab = "crafting", label = "Work orders give", keep = function(row) return row.kind == "workOrder" end },
   -- never the item itself: it is the item this window is about (Task #471)
   { key = "takes", tab = "takes", label = "What using it takes",
     keep = function(row, j) return not FOR.IsCraft(row) and row.itemID ~= j.itemID end },
@@ -861,25 +905,71 @@ function FOR.Rows(j, group)
   return rows
 end
 
--- One group: its title with its counts, its rows named, the rest folded
--- (the title counts each thing once, FOR.Tally, as the sentence and the
--- tiles do; the container counts the rows it lists, as the tab does)
-function FOR.Group(lines, rows, key, tab, label)
+-- OnePerThing(rows, group): the Buys group's rows, one per thing Tally
+-- counts, the one ranked first as Fold.Ordered ranks (a thing still to get at
+-- one seller and had at another reads still to get, as Tally counts it); rows
+-- with no key all kept. Its seller groups read alike in the Overview; the
+-- other groups keep every row ("Used in X" and "Starts X" say different things)
+function FOR.OnePerThing(rows, group)
+  if group ~= "buys" then return rows end
+  local function Rank(row)
+    return (row.restricted and not row.untold) and 4 or FILTER_RANK[row.filterState or "none"] or 2
+  end
+  local best, taken, keys, out = {}, {}, {}, {}
+  for i, row in ipairs(rows) do
+    local key = FOR.TallyKey(group, row)
+    keys[i] = key or false
+    if key and (not best[key] or Rank(row) < best[key]) then best[key] = Rank(row) end
+  end
+  for i, row in ipairs(rows) do
+    local key = keys[i]
+    if not key then
+      out[#out + 1] = row
+    elseif not taken[key] and Rank(row) == best[key] then
+      taken[key] = true
+      out[#out + 1] = row
+    end
+  end
+  return out
+end
+
+-- One group: its title with its counts, its rows named, the rest folded.
+-- The title counts each thing once (FOR.Tally, as the sentence and the
+-- tiles do), and so do Buys' container and tab label (Task #493: the Trial of
+-- Style Token read "Buys: 93" beside "and 97 more on the Buys tab")
+function FOR.Group(lines, rows, key, tab, label, more)
+  -- (what crafting it takes, "get:craft", counts every part as a use's do; more, the recipes the reagent's lines
+  -- count, added to the group's other crafts: the headline above is their count when there are none)
+  local group = key:match("^for:(.+)$") or "takes"
+  rows = FOR.OnePerThing(rows, group)
   local listed = 0
   for _, row in ipairs(rows) do
     if FOR.Counted(row) then listed = listed + 1 end
   end
   if listed == 0 then return nil end
-  -- (what crafting it takes, "get:craft", counts every part as a use's do)
-  local n, missing = FOR.Tally(rows, key:match("^for:(.+)$") or "takes", FOR.Counted)
-  local title = Group(("%s: %d%s"):format(label, n, missing > 0 and ("; %d still to get or do"):format(missing) or ""))
+  local n, missing = FOR.Tally(rows, group, FOR.Tallied)
+  n = n + (more or 0)
+  -- (only an alt's scan listed: nothing counted, so no number, as the tab's label has none)
+  local count = n > 0 and (": %d%s"):format(n, missing > 0 and ("; %d still to get or do"):format(missing) or "") or ""
+  local title = Group(label .. count)
   title.groupTitle = true
   lines[#lines + 1] = title
   local ordered = Fold.Ordered(rows, FOR.Counted, Fold.Need(key, MAX_SUMMARY))
   local named, nextIndex = Fold.Take(ordered, 1, MAX_SUMMARY, FOR.RowLine)
   for _, line in ipairs(named) do lines[#lines + 1] = line end
   Fold.Container(lines, key, ordered, nextIndex, tab, FOR.RowLine, listed)
+  if n == 0 then return label, n end
   return ("%s: %d%s"):format(label, n, missing > 0 and (" (%d still to get or do)"):format(missing) or ""), n
+end
+
+-- Split(line, more, n): the reagent line naming the recipe count ends with
+-- the group's other crafts when the group counts more than the recipes
+-- (Task #517: "Crafting with it: 22" over "Used in 21 of your recipes"
+-- now reads "..., plus 1 other craft", the Makes line below naming it)
+function FOR.Split(line, more, n)
+  local others = n - (more or 0)
+  if not line or not more or more == 0 or others <= 0 then return end
+  line.text = ("%s%s %d other %s"):format(line.text, line.join or "; plus", others, others == 1 and "craft" or "crafts")
 end
 
 -- Each fact once (Task #471; Cobanyte, 2026-10-15, on the Bear Tooth: the
@@ -912,11 +1002,14 @@ FOR.MADE_ONE = { makes = "makes an item", partOf = "combines into another item",
 -- two sellers is a row per seller group (Task #456), and a quest several
 -- codes name (used in, starts, a faction's copy) is a row per code. The key
 -- a row is counted by, or nil for a row with no ID (each counted)
-function FOR.CountKey(group, row)
-  local id = row.id or row.questID or row.achievementID or row.itemID or row.npcID or row.objectID
-  if id == nil then return nil end
-  return ("%s:%s:%s"):format(group, tostring(row.what), tostring(id))
+function FOR.CountKey(group, row) return Data().ThingKey(group, row) end
+-- The key Tally counts a group's row by (nil: counted on its own)
+function FOR.TallyKey(group, row)
+  if group == "takes" then return nil end
+  local by = (group == "crafting" and row.kind) or (row.kind == "linked" and "linked") or group
+  return FOR.CountKey(by, row)
 end
+
 -- Tally(rows, group, keep): how many things the kept rows stand for, each
 -- once, how many are still to get or do (any of its rows is) and how many
 -- are had (one is, none still to get); the group's titles and tiles count
@@ -927,8 +1020,7 @@ function FOR.Tally(rows, group, keep)
   local things, order = {}, {}
   for _, row in ipairs(rows) do
     if not keep or keep(row) then
-      local by = (group == "crafting" and row.kind) or (row.kind == "linked" and "linked") or group
-      local key = group ~= "takes" and FOR.CountKey(by, row) or nil
+      local key = FOR.TallyKey(group, row)
       local thing = key and things[key]
       if not thing then
         thing = {}
@@ -970,7 +1062,7 @@ end
 function FOR.UseWords(j, handled)
   handled = handled or {}
   local counts = { quest = 0, place = 0, achievement = 0, linked = 0, buys = 0, reagent = 0, makes = 0, endeavor = 0,
-    currency = 0, pieces = 0, holds = 0, secret = 0, treasure = 0 }
+    currency = 0, pieces = 0, holds = 0, secret = 0, treasure = 0, orders = 0 }
   local made   -- the one row it makes, teaches or combines into, when it is only one
   local seen, covered = {}, FOR.Covered(j)
   for _, row in ipairs(j.tabs.buys or {}) do
@@ -995,6 +1087,8 @@ function FOR.UseWords(j, handled)
       made = row
     elseif row.kind == "givesByClass" then
       counts.pieces = counts.pieces + 1
+    elseif row.kind == "workOrder" then   -- what its garrison work orders give (Task #521)
+      counts.orders = counts.orders + 1
     end
   end
   -- what opening it can give (data format 10's H; Task #464: a container
@@ -1041,8 +1135,12 @@ function FOR.UseWords(j, handled)
   -- a class token's pieces (data format 16): one of them, by class
   if counts.pieces > 1 then parts[#parts + 1] = ("gives one of %d items, chosen by class"):format(counts.pieces) end
   if counts.pieces == 1 then parts[#parts + 1] = "gives an item when used" end
-  -- (a use's parts and a treasure its Leads to line says are uses too, said on their own lines)
+  if counts.orders > 0 then parts[#parts + 1] = "its garrison work orders give " .. N(counts.orders, "item", "items") end
+  -- (a use's parts and a treasure its Leads to line says are uses too, said on their own lines; so are
+  -- the recipes you know that use it, whose "Used in N of your recipes" line the data's count can't
+  -- say: Task #535, "Recollect knows no use for it yet" sat above it)
   local any = #parts > 0 or counts.secret > 0 or counts.makes > 0 or next(covered) ~= nil
+    or Data().RecipeCount(j.tabs.crafting or {}) > 0
   for _, row in ipairs(j.tabs.takes or {}) do
     if not FOR.IsCraft(row) then any = true end
   end
@@ -1095,7 +1193,7 @@ function FOR.IsToken(j)
 end
 
 -- Whether the model's USED FOR has an older system's line (Purposes.Legacy:
--- a Runecarving memory), which WHAT IT'S FOR shows under the explanation
+-- a Runecarving memory), which SUMMARY shows under the explanation
 function FOR.LegacyUse(model)
   for _, line in ipairs(type(model) == "table" and type(model.usedFor) == "table" and model.usedFor or {}) do
     if type(line) == "table" and line.legacy then return true end
@@ -1120,7 +1218,7 @@ function FOR.CraftedBy(j)
   return table.concat(names, ", ", 1, #names - 1) .. " or " .. names[#names]
 end
 
--- The explanation that opens WHAT IT'S FOR, spelled out for a new player:
+-- The explanation that opens SUMMARY, spelled out for a new player:
 -- what the item is and where it's from, how it's made, and what it's used
 -- for, counted; then the item's own Use line, quoted; then the game's own
 -- filing of it (model.about) in gray, only when it names an added patch
@@ -1211,7 +1309,7 @@ function FOR.Explain(model, j, itemID)
   return lines
 end
 
--- WHAT IT'S FOR's tiles: a tile per kind of use, the count large and, on
+-- SUMMARY's tiles: a tile per kind of use, the count large and, on
 -- the label line, what is still open in that kind's own words (Cobanyte,
 -- 2026-09-28: "1 · 1 open" and "80 · 79 open" said nothing), with a tooltip
 -- that breaks the count down; only when there are two kinds or more, else
@@ -1257,8 +1355,18 @@ function FOR.Tiles(j)
     counts[key] = { n = n, open = open, have = have }
   end
   for _, group in ipairs(FOR.GROUPS) do
-    Count(group.key, FOR.Rows(j, group), group.key == "crafting"
-      and function(row) return FOR.Counted(row) or row.kind == "reagentOf" end or nil)
+    local rows = FOR.Rows(j, group)
+    Count(group.key, rows, group.key == "crafting"
+      and function(row) return FOR.Tallied(row) or row.kind == "reagentOf" end or nil)
+    if group.key == "crafting" then
+      -- the one count the group's title and the tab's label give (Task #535: with the recipes you
+      -- know on index rows the tile read 1 beside "Crafting with it: 22"): its other crafts plus
+      -- RecipeCount, yours when more than the data's; those extra recipes are ones you know
+      local recipes, data, yours = Data().RecipeCount(rows)
+      local others = FOR.Tally(rows, "crafting", FOR.Tallied)
+      counts.crafting.n = others + recipes
+      counts.crafting.have = counts.crafting.have + math.max(0, yours - data)
+    end
   end
   Count("achievements", j.tabs.quests or {}, FOR.IsAchievement)
   local tiles = {}
@@ -1335,13 +1443,17 @@ local function ForLines(j)
   end
   for _, group in ipairs(FOR.GROUPS) do
     local rows = FOR.Rows(j, group)
+    local more, counted
     if group.key == "crafting" then
-      for _, line in ipairs(ReagentLines(rows)) do lines[#lines + 1] = line end
+      local reagent
+      reagent, more, counted = ReagentLines(rows)
+      for _, line in ipairs(reagent) do lines[#lines + 1] = line end
     end
-    local tally, n = FOR.Group(lines, rows, "for:" .. group.key, group.tab, group.label)
+    local tally, n = FOR.Group(lines, rows, "for:" .. group.key, group.tab, group.label, more)
     if tally then
+      FOR.Split(counted, more, n)
       lines.tallies[#lines.tallies + 1] = tally
-      lines.short[#lines.short + 1] = ("%s %d"):format(FOR.SHORT[group.key] or group.key, n)
+      if n > 0 then lines.short[#lines.short + 1] = ("%s %d"):format(FOR.SHORT[group.key] or group.key, n) end
     end
   end
   -- one group: the section's summary is its count ("Buys: 1 (1 still to get
@@ -1358,7 +1470,7 @@ local function ForLines(j)
   return lines
 end
 
--- WHAT IT'S FOR's lines for where combining the item leads (Task #438: the
+-- SUMMARY's lines for where combining the item leads (Task #438: the
 -- Diver's Key Fragment makes the Diver's Key, which opens a treasure holding
 -- the Ancient Amani Mask): UI.UsedFor.CombineLeads' lines, the end's name a
 -- link, each marked by its state, and a treasure on the way with its place
@@ -1374,7 +1486,7 @@ function FOR.LeadLines(j)
   return lines
 end
 
--- WHAT IT'S FOR's line for each Warcraft secret the item is used in (Tasks
+-- SUMMARY's line for each Warcraft secret the item is used in (Tasks
 -- #406 and #407; Cobanyte, 2026-10-14: "the what's it for section should
 -- simple say it's used for a warcraft secret", then "make things like that
 -- linkable so it takes us directly to the secrets tab"): the audit panel's
@@ -1539,7 +1651,7 @@ local KIND_NOUNS = {
   ["Zone drop"] = { "a zone drop", "zone drops" }, ["World drop"] = { "a world drop", "world drops" },
   ["Sold by"] = { "a vendor", "vendors" }, ["Crafted by"] = { "crafting", "crafting", "recipe", "recipes" },
   ["Found at"] = { "a treasure", "treasures" }, Reward = { "a quest reward", "quest rewards" },
-  Achievement = { "an achievement", "achievements" }, Renown = { "renown", "renown", "renown reward", "renown rewards" },
+  Achievement = { "an achievement", "achievements" }, Renown = { "a renown reward", "renown rewards" },
   ["Choice reward"] = { "a quest choice", "quest choices" },
   ["Trading Post"] = { "the Trading Post", "the Trading Post", "Trading Post offer", "Trading Post offers" },
   ["Made from"] = { "a combine", "combines" }, ["Recipe item"] = { "a recipe item", "recipe items" },
@@ -1556,11 +1668,36 @@ local KIND_NOUNS = {
   ["Ensemble look"] = { "an ensemble", "ensembles" },   -- format 21's h
   Archaeology = { "Archaeology", "Archaeology", "artifact", "artifacts" },
   ["New character"] = { "a new character's start", "new characters' starts", "new character", "new characters" },  -- format 18's Z
+  ["Delve reward"] = { "a Delve", "Delves", "Delve", "Delves" },   -- format 12's L0
+  ["Seasonal drop"] = { "a seasonal drop", "seasonal drops" },
+  Pickpocketed = { "pickpocketing", "pickpocketing", "pickpocketed creature", "pickpocketed creatures" },
+  ["Skinned from"] = { "skinning", "skinning", "skinned creature", "skinned creatures" },
+  ["Another quality"] = { "another quality", "other qualities" }, ["Class token"] = { "a class token", "class tokens" },
+  -- format 13's R and format 23's activities: proper names keep their capitals (Task #493: "1 way to get it: group Finder")
+  Shop = { "the in-game shop", "the in-game shop", "shop offer", "shop offers" },
+  Promotion = { "a promotion", "promotions" },
+  ["Trading Card Game"] = { "a Trading Card Game card", "Trading Card Game cards", "Trading Card Game card",
+    "Trading Card Game cards" },
+  ["Recruit-A-Friend"] = { "Recruit-A-Friend", "Recruit-A-Friend", "Recruit-A-Friend reward", "Recruit-A-Friend rewards" },
+  ["Group Finder"] = { "the Group Finder", "the Group Finder", "Group Finder reward", "Group Finder rewards" },
+  Timewalking = { "Timewalking", "Timewalking", "Timewalking reward", "Timewalking rewards" },
+  ["Party Sync"] = { "Party Sync", "Party Sync", "Party Sync reward", "Party Sync rewards" },
+  ["Trial of Style"] = { "the Trial of Style", "the Trial of Style", "Trial of Style", "Trial of Style" },
+  -- Task #517: L5 and L6
+  Torghast = { "Torghast", "Torghast", "Torghast wing", "Torghast wings" },
+  ["Patron order"] = { "a patron's crafting order", "patrons' crafting orders", "patron order", "patron orders" },
+  -- Task #521: L7
+  ["Work order"] = { "a garrison work order", "garrison work orders", "work order", "work orders" },
   -- what the game itself says (Task #394, Facts.LiveSources)
   ["Housing Catalog"] = { "the housing catalog", "the housing catalog", "catalog entry", "catalog entries" },
   Appearances = { "the appearance collection", "the appearance collection", "appearance source", "appearance sources" },
 }
-Detail.KIND_NOUNS = KIND_NOUNS
+-- A kind's label inside the sentence: lowered only when no later word is a
+-- name ("Seasonal drop" reads "seasonal drop", "Group Finder" keeps its capitals)
+function Detail.LabelWords(kind)
+  kind = tostring(kind)
+  return kind:find("%u", 2) and kind or Lowered(kind)
+end
 local function GetSummary(rows, removed, goneSources)
   local counts, order = {}, {}
   for _, row in ipairs(rows) do
@@ -1580,13 +1717,14 @@ local function GetSummary(rows, removed, goneSources)
       local word = n == 1 and (noun[3] or noun[1]:gsub("^an? ", "")) or (noun[4] or noun[2])
       parts[i] = ("%d %s"):format(n, word)
     else
-      parts[i] = ("%s %d"):format(kind, n)
+      -- a kind with no noun yet reads count first, as the others do (Task #493: "Trial of Style 1")
+      parts[i] = ("%d %s"):format(n, Detail.LabelWords(kind))
     end
   end
   -- one kind: a noun for it ("1 way to get it: a quest reward", never "Reward 1")
   if #order == 1 then
     local noun = KIND_NOUNS[order[1]]
-    parts[1] = noun and noun[#rows == 1 and 1 or 2] or Lowered(order[1])
+    parts[1] = noun and noun[#rows == 1 and 1 or 2] or Detail.LabelWords(order[1])
     -- the game's appearance source alone reads as the row does ("a world drop", Task #394)
     if order[1] == "Appearances" and #rows == 1 and type(rows[1].name) == "string" then parts[1] = Lowered(rows[1].name) end
   end
@@ -1786,7 +1924,9 @@ local function GetLines(j, model, itemID)
     -- (Task #341)
     local fa, fb = a.filterState == "other", b.filterState == "other"
     if fa ~= fb then return not fa end
-    return (a.id or 0) < (b.id or 0)
+    if (a.id or 0) ~= (b.id or 0) then return (a.id or 0) < (b.id or 0) end
+    -- one faction's or covenant's renown rewards by level (q517-01 r3 listed Kyrian 52, 76, 67)
+    return (a.level or 0) < (b.level or 0)
   end)
   local tiles = GetTiles(rows)
   if tiles then lines.tiles = { text = "", tiles = tiles, lead = true } end   -- painted before the lines
@@ -2095,7 +2235,7 @@ function Detail.Content(model, j)
     head[#head + 1] = line
   end
   sections[#sections + 1] = { lines = head }
-  -- WHAT IT'S FOR opens with what the item is, spelled out (FOR.Explain,
+  -- SUMMARY opens with what the item is, spelled out (FOR.Explain,
   -- with the game's own filing of it under it only when it names an added
   -- patch), then an older system's line (it needs no rows), then the groups
   -- of uses (section.lead: painted before its lines, kept apart from the uses)
@@ -2116,7 +2256,7 @@ function Detail.Content(model, j)
     end
     -- under the explanation, above the quote; first when there is no explanation
     if forLines.tiles then table.insert(lead, explained and 2 or 1, forLines.tiles) end
-    -- the band says a short why (Detail.Brief, Task #262); WHAT IT'S FOR
+    -- the band says a short why (Detail.Brief, Task #262); SUMMARY
     -- holds the longer one: the verdict's whole reason, under the
     -- explanation, when the band left some of it out and no line of uses
     -- here spells it out already (the Phoenix Ember's purchase line does)
@@ -2361,7 +2501,7 @@ local function Dot(color, x, y, icon)
     tex:SetPoint("TOPLEFT", window.Overview.Child, "TOPLEFT", x - 3, y + 5)
   else
     tex:SetColorTexture(color[1], color[2], color[3], 1)
-    tex:SetSize(BULLET, BULLET)
+    tex:SetSize(LAYOUT.BULLET, LAYOUT.BULLET)
     tex:SetPoint("TOPLEFT", window.Overview.Child, "TOPLEFT", x, y)
   end
   tex:Show()
@@ -2503,7 +2643,7 @@ end
 -- tracker's plus or minus; a click opens or closes its lines, shaded apart.
 -- Which are open is kept in RECOLLECT_WINDOW_STATE.detailSections for every
 -- item; a section never opened or closed there starts closed, except the
--- first one the item shows. WHAT IT'S FOR paints its lead (the explanation)
+-- first one the item shows. SUMMARY paints its lead (the explanation)
 -- before its lines.
 -------------------------------------------------------------------------------
 local ICONS = "Interface\\Icons\\"
@@ -2604,9 +2744,9 @@ local function PaintOverview()
     content = { sections = { { lines = { Plain("These details can't be read right now.", U.Colors.LABEL_GRAY) } } } }
   end
   local width = window.Overview.Scroll:GetWidth()
-  if not width or width <= 0 then width = WIDTH - 2 * PAD - 20 end
+  if not width or width <= 0 then width = LAYOUT.WIDTH - 2 * LAYOUT.PAD - 20 end
   window.Overview.Child:SetWidth(width)
-  local y, mapsUsed = -OVERVIEW_TOP, 0
+  local y, mapsUsed = -LAYOUT.OVERVIEW_TOP, 0
   local okCut, cut = pcall(window.Reason.IsTruncated, window.Reason)
   local reasonCut = okCut and cut == true
 
@@ -2631,14 +2771,14 @@ local function PaintOverview()
         boxKey, boxTop, boxX, boxWidth = line.box, y, x0, lineWidth
       end
       local left = x0 + (line.box and Fold.BOX_INDENT or 0)
-      local textWidth, mapped = lineWidth + x0 - left - INDENT, nil
-      if line.place and mapsUsed < MAP_BUTTONS then
+      local textWidth, mapped = lineWidth + x0 - left - LAYOUT.INDENT, nil
+      if line.place and mapsUsed < LAYOUT.MAP_BUTTONS then
         mapsUsed = mapsUsed + 1
         mapped = MapButton(mapsUsed, line.place)
-        if mapped then textWidth = textWidth - MAP_WIDTH - 4 end
+        if mapped then textWidth = textWidth - LAYOUT.MAP_WIDTH - 4 end
       end
       local top, h, fs = y, 0, nil
-      if (line.toggle or line.more) and Fold.Button(line, left, y, textWidth + INDENT) then
+      if (line.toggle or line.more) and Fold.Button(line, left, y, textWidth + LAYOUT.INDENT) then
         y = y - Fold.HEIGHT - 2
       elseif line.group then
         -- room above every group but the first line's
@@ -2647,11 +2787,11 @@ local function PaintOverview()
           top = y
         end
         local text = line.display or Hyper.Text(line.text, line.links, "o")
-        h, fs = Block(U.Fonts.BODY, line.color or U.Colors.HIGHLIGHT_WHITE, text, left, y, textWidth + INDENT)
-        y = y - (mapped and math.max(h, LINE_MAP) or h) - LINE_GAP
+        h, fs = Block(U.Fonts.BODY, line.color or U.Colors.HIGHLIGHT_WHITE, text, left, y, textWidth + LAYOUT.INDENT)
+        y = y - (mapped and math.max(h, LAYOUT.LINE_MAP) or h) - LAYOUT.LINE_GAP
       elseif line.tiles then
         -- a section's tiles (Cobanyte, 2026-09-28: "stylize that more"):
-        -- WHAT YOU HAVE's places, WHAT IT'S FOR's kinds of use, HOW TO GET
+        -- WHAT YOU HAVE's places, SUMMARY's kinds of use, HOW TO GET
         -- MORE's kinds of way; each with its icon, the count large and its
         -- label under it; a tile with none dimmed, so where the copies are
         -- shows at a glance
@@ -2680,35 +2820,35 @@ local function PaintOverview()
           if tile.tip then TileHover(tile.tip, x, y, tileW, T.TILE_H) end
           x = x + tileW + T.TILE_GAP
         end
-        y = y - T.TILE_H - LINE_GAP - T.TILES_GAP
+        y = y - T.TILE_H - LAYOUT.LINE_GAP - T.TILES_GAP
       elseif line.big then
         h, fs = Block(U.Fonts.TITLE, line.color or U.Colors.HIGHLIGHT_WHITE, line.text, left, y, lineWidth + x0 - left)
-        y = y - h - LINE_GAP
+        y = y - h - LAYOUT.LINE_GAP
       elseif line.plain then
         local text = line.display or Recollect.UI.Icons.MarkDone(Hyper.Text(line.text, line.links, "o"), line.done, true)
         h, fs = Block(small and U.Fonts.DATA or U.Fonts.BODY, line.color or U.Colors.LIGHT_GRAY, text, left, y, textWidth)
         -- a line with a Map button is as tall as the button, so buttons never overlap
-        y = y - (mapped and math.max(h, LINE_MAP) or h) - 2
+        y = y - (mapped and math.max(h, LAYOUT.LINE_MAP) or h) - 2
       elseif line.sub then
         -- a note's details, the state of what it names, and whose words they are
         local text = line.colorState and Hyper.Line(line, "o") or Hyper.Text(line.text, line.links, "o")
-        h, fs = Block(U.Fonts.DATA, line.textColor or U.Colors.LABEL_GRAY, text, left + INDENT, y, textWidth)
-        y = y - (mapped and math.max(h, LINE_MAP) or h) - 1
+        h, fs = Block(U.Fonts.DATA, line.textColor or U.Colors.LABEL_GRAY, text, left + LAYOUT.INDENT, y, textWidth)
+        y = y - (mapped and math.max(h, LAYOUT.LINE_MAP) or h) - 1
       else
         -- a line that states a check or a cross shows its icon where the bullet goes (UI.Icons)
         Dot(line.color or U.Colors.LIGHT_GRAY, left + 2, y - 4, line.icon)
-        h, fs = Block(U.Fonts.SMALL, U.Colors.LIGHT_GRAY, Hyper.Line(line, "o"), left + INDENT, y, textWidth)
-        y = y - (mapped and math.max(h, LINE_MAP) or h) - LINE_GAP
+        h, fs = Block(U.Fonts.SMALL, U.Colors.LIGHT_GRAY, Hyper.Line(line, "o"), left + LAYOUT.INDENT, y, textWidth)
+        y = y - (mapped and math.max(h, LAYOUT.LINE_MAP) or h) - LAYOUT.LINE_GAP
         local bar = line.bar
         if type(bar) == "table" and tonumber(bar.total) and bar.total > 0 and tonumber(bar.done) then
           -- how far along it is, as a thin bar under the line (achievements)
           local width = math.min(LAYOUT.BAR_W, textWidth)
           local share = math.max(0, math.min(1, bar.done / bar.total))
           local track = U.Colors.DIVIDER_GRAY
-          Fold.Texture({ track[1], track[2], track[3], 0.6 }, left + INDENT, y + 1, width, LAYOUT.BAR_H, 2)
+          Fold.Texture({ track[1], track[2], track[3], 0.6 }, left + LAYOUT.INDENT, y + 1, width, LAYOUT.BAR_H, 2)
           if share > 0 then
             local fill = line.color or U.Colors.STATUS_GOLD
-            Fold.Texture(fill, left + INDENT, y + 1, math.max(1, width * share), LAYOUT.BAR_H, 3)
+            Fold.Texture(fill, left + LAYOUT.INDENT, y + 1, math.max(1, width * share), LAYOUT.BAR_H, 3)
           end
           y = y - LAYOUT.BAR_H - 3
         end
@@ -2736,7 +2876,7 @@ local function PaintOverview()
     if #lines > 0 then
       local folded = section.title
       if not folded then
-        if painted then y = y - SECTION_GAP end
+        if painted then y = y - LAYOUT.SECTION_GAP end
         PaintLines(lines, 0, width, true)
         afterHeader = false
       else
@@ -2744,21 +2884,21 @@ local function PaintOverview()
         local open = Sections.IsOpen(meta.key, first)
         -- headers stack close; the first one stands apart from the lines above
         if painted then y = y - (afterHeader and Sections.GAP or Sections.TOP_GAP) end
-        -- open, a summary that is its own first line (WHAT IT'S FOR with no
+        -- open, a summary that is its own first line (SUMMARY with no
         -- groups of uses: the explanation) shows once, in the body
         local summary = section.summary
         if open and lines[1] and summary == lines[1].text then summary = nil end
         if Sections.Header(meta, summary, open, first, y, width) then
           y = y - Sections.HEADER
         else
-          y = y - Block(U.Fonts.SMALL, U.Colors.STATUS_GOLD, meta.heading, 0, y, width) - LINE_GAP
+          y = y - Block(U.Fonts.SMALL, U.Colors.STATUS_GOLD, meta.heading, 0, y, width) - LAYOUT.LINE_GAP
           open = true
         end
         if open then
           local top = y
           y = y - Sections.BODY_PAD
           PaintLines(lines, Sections.BODY_X, width - Sections.BODY_X - Sections.PAD, nil, true)
-          y = y - Sections.BODY_PAD + LINE_GAP
+          y = y - Sections.BODY_PAD + LAYOUT.LINE_GAP
           local a = U.Colors.ALT_ROW_BG
           Fold.Texture(a, 0, top, width, top - y, -1)
         end
@@ -3010,23 +3150,43 @@ local KIND_WORDS = {
   ["Ensemble look"] = "Ensembles that give its look",   -- data format 21 (Task #405)
   Secret = "Secrets whose reward it is",
   Gear = "Gear (its look)",   -- What's inside (Task #469)
+  -- the boxes added in Task #535; every other Comes from kind goes under
+  -- Other kinds, so the menu stays short enough for the screen
+  ["Opened from"] = "Containers it comes from", ["Delve reward"] = "Delve rewards",
+  ["Other kinds"] = "Every other way it comes from",
+  ["Work order gives"] = "What its work orders give",
 }
 local KIND_DEFS = {
   buys = { "Toy", "Mount", "Pet", "Decor", "Ensemble", "Heirloom", "Recipe", "Illusion", "Item" },
   quests = { "Objective", "Used in", "Starts", "Achievement", "Linked", "Treasure", "Spot", "Used at", "Takes it as payment",
     "Currency", "Endeavor" },
   crafting = { "Combines into", "Makes", "Reagent", "Teaches", "Teaches how to make", "Your recipes", "Alt's scan",
-    "Using it gives", "Customizes", "Reputation", "Lure for", "Gives one of" },
+    "Using it gives", "Customizes", "Reputation", "Lure for", "Gives one of", "Work order gives" },
   contents = { "Gear", "Toy", "Mount", "Pet", "Decor", "Ensemble", "Illusion", "Heirloom", "Recipe", "Item" },
+  -- "Other kinds" matches every Comes from row whose kind has no box of its
+  -- own (Task #535: a kind missing here hid its rows whenever any kind was
+  -- ticked; the Pinned suite checks each maker's label is listed or falls there)
   sources = { "Drops from", "Boss loot", "Zone drop", "World drop", "Sold by", "Crafted by", "Found at", "Reward",
     "Achievement", "Renown", "Choice reward", "Trading Post", "Made from", "Recipe item", "Black Market", "From using",
     "Housing Catalog", "Appearances", "During quest", "Bought with", "Zone activity", "Archaeology", "New character",
-    "Event", "Mission", "Ensemble look", "Secret" },
+    "Event", "Mission", "Ensemble look", "Secret", "Opened from", "Delve reward", "Other kinds" },
   takes = { "Use", "Combine", "To craft" },
 }
 
 local filters, searches = {}, {}   -- [tab] = { ["s:missing"] = true }, [tab] = "lowered text"
 for _, tab in ipairs({ "buys", "quests", "contents", "crafting", "sources", "takes", "gone" }) do filters[tab] = {} end
+
+-- Whether a tab's kind filter has a box of its own for a row's kind label
+local kindSets = {}
+function Detail.KindListed(tabKey, label)
+  local set = kindSets[tabKey]
+  if not set then
+    set = {}
+    for _, kind in ipairs(KIND_DEFS[tabKey] or {}) do set[kind] = true end
+    kindSets[tabKey] = set
+  end
+  return label ~= nil and label ~= "Other kinds" and set[label] == true
+end
 
 -- Does a row pass its tab's filters and search? Within a group any checked
 -- value passes; across groups every group must
@@ -3039,7 +3199,7 @@ function Detail.Matches(tabKey, row)
       if row.filterState == value then okS = true end
     elseif group == "k" then
       anyK = true
-      if row.kindLabel == value then okK = true end
+      if row.kindLabel == value or (value == "Other kinds" and not Detail.KindListed(tabKey, row.kindLabel)) then okK = true end
     end
   end
   if (anyS and not okS) or (anyK and not okK) then return false end
@@ -3073,9 +3233,11 @@ local function SortKeyOf(tabKey)
   return nil
 end
 
-local function UpdateCount(tabKey, n)
+-- (counted as the tab's label counts, each thing once: Data.CountOnce)
+local function UpdateCount(tabKey, list)
   if not window or tabKey ~= activeTab then return end
-  local total = job and #job.tabs[tabKey] or 0
+  local n = Data().CountOnce(tabKey, list)
+  local total = job and Data().TabCount(job, tabKey) or 0
   window.Count:SetText(n == total and ("%d shown"):format(n) or ("%d shown of %d"):format(n, total))
 end
 
@@ -3104,7 +3266,7 @@ local function ApplyView(tabKey)
     function(row) return Detail.Matches(tabKey, row) end,
     function(list)
       window.Table:SetRows(tabKey, list)
-      UpdateCount(tabKey, #list)
+      UpdateCount(tabKey, list)
       FitWidths(tabKey)
     end)
 end
@@ -3263,14 +3425,16 @@ local function OnProgress(j)
   if j ~= job or not window then return end
   ShowProgress(j.done, math.max(j.total, 1), "Reading what it's for")
   local now = seams.Now()
-  if j.finished or now - lastApply >= APPLY_EVERY then
+  if j.finished or now - lastApply >= LAYOUT.APPLY_EVERY then
     lastApply = now
     UpdateTabs()
     if activeTab ~= "overview" then ApplyView(activeTab) end
   end
   if j.finished then
     ShowProgress(1, 1)
-    PaintOverview()
+    -- the header's kind line reads the finished job (Task #535); the header
+    -- paints the Overview when it shows
+    Detail.PaintHeader()
     WarmNames(j)
   end
 end
@@ -3356,7 +3520,7 @@ local function PaintFlag()
   window.Flag:SetWidth(width)
   if flag then window.Flag:SetText(flag.text) end
   -- the name and the verdict end left of the header's buttons
-  local right = -PAD - 70 - (flag and (width + 6) or 0)
+  local right = -LAYOUT.PAD - 70 - (flag and (width + 6) or 0)
   window.Name:SetPoint("RIGHT", window, "RIGHT", right, 0)
   window.Verdict:SetPoint("RIGHT", window, "RIGHT", right, 0)
 end
@@ -3382,7 +3546,7 @@ end
 -- The header strip
 -------------------------------------------------------------------------------
 -- What the item is, in a few words, for the kind line under the header's
--- name and the explanation that opens WHAT IT'S FOR (Cobanyte, 2026-09-28:
+-- name and the explanation that opens SUMMARY (Cobanyte, 2026-09-28:
 -- "this item is used to gain a mount", "this item goes on the ring slot"):
 -- a collection it teaches, the slot it's worn in, the kind of item; never
 -- what it's used for, and nil rather than a kind that says nothing
@@ -3514,7 +3678,7 @@ end
 
 -- The Still needed? box (Cobanyte, 2026-09-28): for an item you hold, one
 -- suggestion, never a certainty, with a short why (Detail.Brief, below;
--- the whole reason is WHAT IT'S FOR's and the hover's): { word, color, why,
+-- the whole reason is SUMMARY's and the hover's): { word, color, why,
 -- detail } or nil (an item not held gets none). The answer follows the
 -- verdict: a use still open is Keep; Junk is Sell it; Purpose done with the
 -- Tip, or a Can't tell whose every use is done (category finished) for an
@@ -3645,7 +3809,7 @@ end
 -- WholeReason(model): the verdict's reason with its headline. The panel
 -- splits a reason's first words off as its headline ("Buys 3 things from 1
 -- vendor" / "none of them is a collectible"), and model.reason keeps only the
--- rest; the band's hover and WHAT IT'S FOR say them together, never the
+-- rest; the band's hover and SUMMARY say them together, never the
 -- second half alone. full keeps every part of the reason, else its first
 -- part only. Returns the whole and the reason without it
 function Detail.WholeReason(model, full)
@@ -3666,7 +3830,7 @@ end
 -- The band's short why (Task #262, Cobanyte 2026-10-05: "The top banner line
 -- should be a simple summary. The What's it For should be a longer
 -- explanation. This should be the paradigm for all items."): a glance
--- answer, never the reason WHAT IT'S FOR spells out. The deciding check's
+-- answer, never the reason SUMMARY spells out. The deciding check's
 -- brief (Registry.Result, carried by Verdicts.Combine), else the reason's
 -- first part with an Unknown's headline (WholeReason) made short
 -- (Detail.Shorten). The hover still says the whole reason.
@@ -3873,9 +4037,10 @@ local function PaintHeader()
   PaintFlag()
   PaintBand()
   window.HeaderEnd:ClearAllPoints()
-  window.HeaderEnd:SetPoint("TOPLEFT", window.Band, "BOTTOMLEFT", 0, -HEADER_GAP)
+  window.HeaderEnd:SetPoint("TOPLEFT", window.Band, "BOTTOMLEFT", 0, -LAYOUT.HEADER_GAP)
   if activeTab == "overview" then PaintOverview() end
 end
+Detail.PaintHeader = PaintHeader   -- for OnProgress, above it
 
 -- SecretContext(): the item the Secret tab was opened for, for its header
 -- (Task #430): its icon, name and quality color (whose copy, when another
@@ -3938,10 +4103,11 @@ local function Preview(row)
 end
 
 local function SetWaypoint(place, provider)
-  local ok, why = Recollect.UI.Waypoint.Set(place, provider)
+  local Waypoint = Recollect.UI.Waypoint
+  local ok, why, result = Waypoint.Set(place, provider)
   if ok then
-    Recollect.Utilities.Message(("%s waypoint set to %s in %s."):format(why == "TomTom" and "TomTom" or "Map",
-      Recollect.UI.Waypoint.PlaceName(place), place.zone or "that zone"))
+    Recollect.Utilities.Message(("%s waypoint set to %s in %s.%s"):format(why == "TomTom" and "TomTom" or "Map",
+      Waypoint.PlaceName(place), place.zone or "that zone", Waypoint.ArrowNote(result)))
   else
     Recollect.Utilities.Message.Warn("No waypoint: " .. tostring(why) .. ".")
   end
@@ -4053,7 +4219,7 @@ end
 -- A waypoint button: the world map's pin, lit on hover, darker and a pixel
 -- lower while pressed
 local function WaypointButton(parent, size)
-  local b = CobySuite_Recollect.UI.CreateIconButton(parent, { atlas = PIN_ATLAS, highlightAtlas = PIN_HIGHLIGHT, pushedShade = 0.65,
+  local b = CobySuite_Recollect.UI.CreateIconButton(parent, { atlas = LAYOUT.PIN_ATLAS, highlightAtlas = LAYOUT.PIN_HIGHLIGHT, pushedShade = 0.65,
     size = size })
   local pushed = b:GetPushedTexture()
   if pushed then
@@ -4380,7 +4546,6 @@ local function EnableLinks(frame)
   frame:SetScript("OnHyperlinkClick", Hyper.Click)
   frame:HookScript("OnMouseUp", Hyper.MouseUp)
 end
-Detail.EnableLinks = EnableLinks
 
 -- RevealSecretStep(label): the Secret tab's step shown and lit (a step link's click)
 function Detail.RevealSecretStep(label)
@@ -4415,7 +4580,7 @@ local function BuildHeader()
   -- the item's icon in a frame of its quality's color
   local icon = CreateFrame("Button", nil, window)
   icon:SetSize(HERO.ICON, HERO.ICON)
-  icon:SetPoint("TOPLEFT", window, "TOPLEFT", PAD + 2, -TOP - 2)
+  icon:SetPoint("TOPLEFT", window, "TOPLEFT", LAYOUT.PAD + 2, -LAYOUT.TOP - 2)
   window.IconFrame = icon:CreateTexture(nil, "BACKGROUND")
   window.IconFrame:SetPoint("TOPLEFT", icon, "TOPLEFT", -2, 2)
   window.IconFrame:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2, -2)
@@ -4434,19 +4599,19 @@ local function BuildHeader()
   -- the name large, and one quiet line of what the item is under it
   window.Name = window:CreateFontString(nil, "OVERLAY", U.Fonts.TITLE)
   window.Name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
-  window.Name:SetPoint("RIGHT", window, "RIGHT", -PAD - 70, 0)
+  window.Name:SetPoint("RIGHT", window, "RIGHT", -LAYOUT.PAD - 70, 0)
   window.Name:SetJustifyH("LEFT")
   window.Name:SetWordWrap(false)
   window.Kind = window:CreateFontString(nil, "OVERLAY", U.Fonts.DATA)
   window.Kind:SetPoint("TOPLEFT", window.Name, "BOTTOMLEFT", 0, -4)
-  window.Kind:SetPoint("RIGHT", window, "RIGHT", -PAD - 70, 0)
+  window.Kind:SetPoint("RIGHT", window, "RIGHT", -LAYOUT.PAD - 70, 0)
   window.Kind:SetJustifyH("LEFT")
   window.Kind:SetWordWrap(false)
   local gray = U.Colors.LABEL_GRAY
   window.Kind:SetTextColor(gray[1], gray[2], gray[3])
   window.Verdict = window.Kind   -- (PaintFlag ends both lines left of the buttons)
   window.Back = CobySuite_Recollect.UI.CreateButton(window, { text = "<", size = { 28, 22 }, tooltip = "Back to the item before",
-    point = { "TOPRIGHT", window, "TOPRIGHT", -PAD - 32, -TOP }, onClick = function() Detail.Back() end })
+    point = { "TOPRIGHT", window, "TOPRIGHT", -LAYOUT.PAD - 32, -LAYOUT.TOP }, onClick = function() Detail.Back() end })
   window.Forward = CobySuite_Recollect.UI.CreateButton(window, { text = ">", size = { 28, 22 }, tooltip = "Forward again",
     point = { "LEFT", window.Back, "RIGHT", 4, 0 }, onClick = function() Detail.Forward() end })
   window.Flag = CobySuite_Recollect.UI.CreateButton(window, { text = "Curator Flag", size = { FLAG_WIDTH, 22 },
@@ -4470,8 +4635,8 @@ local function BuildHeader()
   window.Flag:Hide()
   -- the answer band (PaintBand): full width under the header, on every tab
   local band = CreateFrame("Frame", nil, window)
-  band:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -TOP - HERO.H)
-  band:SetPoint("RIGHT", window, "RIGHT", -PAD, 0)
+  band:SetPoint("TOPLEFT", window, "TOPLEFT", LAYOUT.PAD, -LAYOUT.TOP - HERO.H)
+  band:SetPoint("RIGHT", window, "RIGHT", -LAYOUT.PAD, 0)
   band:SetHeight(HERO.BAND_MIN)
   band.Tint = band:CreateTexture(nil, "BACKGROUND")
   band.Tint:SetAllPoints()
@@ -4504,7 +4669,7 @@ local function BuildHeader()
   -- where the toolbar and the tables start: below the band, however tall it wrapped
   window.HeaderEnd = CreateFrame("Frame", nil, window)
   window.HeaderEnd:SetSize(1, 1)
-  window.HeaderEnd:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 0, -HEADER_GAP)
+  window.HeaderEnd:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 0, -LAYOUT.HEADER_GAP)
   EnableLinks(window)
 end
 
@@ -4548,8 +4713,8 @@ local function BuildToolbar()
   -- the loading bar along the bottom edge, under the Overview and the tables,
   -- clear of the resize grip
   local bar = CreateFrame("StatusBar", nil, window)
-  bar:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", PAD, 2)
-  bar:SetPoint("RIGHT", window, "RIGHT", -PAD - 18, 0)
+  bar:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", LAYOUT.PAD, 2)
+  bar:SetPoint("RIGHT", window, "RIGHT", -LAYOUT.PAD - 18, 0)
   bar:SetHeight(11)
   bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
   local blue = U.Colors.INFO_BLUE
@@ -4563,7 +4728,8 @@ local function BuildToolbar()
   window.Bar = bar
   local search = CobySuite_Recollect.UI.CreateSearchBox(window, { width = 200, point = { "TOPLEFT", window.HeaderEnd, "TOPLEFT", 6, -2 },
     onSearch = function(text)
-      searches[activeTab] = text and text:lower() or ""
+      -- trimmed: a search of only spaces filters nothing (Task #535)
+      searches[activeTab] = Recollect.UI.ListSearchTerm(text)
       ApplyView(activeTab)
     end })
   window.Search = search
@@ -4591,7 +4757,7 @@ local function BuildToolbar()
     window.Filters[tab] = filter
   end
   window.Count = window:CreateFontString(nil, "OVERLAY", U.Fonts.DATA)
-  window.Count:SetPoint("RIGHT", window, "RIGHT", -PAD, 0)
+  window.Count:SetPoint("RIGHT", window, "RIGHT", -LAYOUT.PAD, 0)
   window.Count:SetPoint("TOP", search, "TOP", 0, -4)
   local gray = U.Colors.LABEL_GRAY
   window.Count:SetTextColor(gray[1], gray[2], gray[3])
@@ -4710,14 +4876,14 @@ local function BuildBody()
   -- a cell for every column of the widest tab (What it takes has 9)
   local maxCells = 0
   for _, columns in pairs(COLUMNS) do maxCells = math.max(maxCells, #columns) end
-  local t = Recollect.UI.DataTable.Create(window, { name = "RecollectDetailTable", pool = POOL, rowHeight = ROW_HEIGHT,
+  local t = Recollect.UI.DataTable.Create(window, { name = "RecollectDetailTable", pool = LAYOUT.POOL, rowHeight = LAYOUT.ROW_HEIGHT,
     maxCells = maxCells, utilities = utilities, persistence = { savedVariable = "RECOLLECT_WINDOW_STATE", path = "detailColumns" },
     onRowClick = OnRowClick, onRowEnter = OnRowEnter, onRowLeave = function() GameTooltip:Hide() end,
-    rowButton = function(parent) return WaypointButton(parent, MAP_HEIGHT) end,
-    rowAltButton = function(parent) return AchievementButton(parent, MAP_HEIGHT - 2) end,
+    rowButton = function(parent) return WaypointButton(parent, LAYOUT.MAP_HEIGHT) end,
+    rowAltButton = function(parent) return AchievementButton(parent, LAYOUT.MAP_HEIGHT - 2) end,
     onSort = function(tabKey) ApplyView(tabKey) end })
   t.frame:SetPoint("TOPLEFT", window.HeaderEnd, "TOPLEFT", 0, -30)
-  t.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -PAD, 14)
+  t.frame:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -LAYOUT.PAD, 14)
   for tabKey, columns in pairs(COLUMNS) do
     -- by status where the tab has one, else by name (No longer available)
     local hasStatus = false
@@ -4728,7 +4894,7 @@ local function BuildBody()
   window.Table = t
   local overview = CreateFrame("Frame", nil, window)
   overview:SetPoint("TOPLEFT", window.HeaderEnd, "TOPLEFT", 0, 0)
-  overview:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -PAD, 14)
+  overview:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -LAYOUT.PAD, 14)
   local scroll = CreateFrame("ScrollFrame", nil, overview, "UIPanelScrollFrameTemplate")
   scroll.scrollBarHideable = true
   scroll:SetPoint("TOPLEFT", overview, "TOPLEFT", 0, 0)
@@ -4756,7 +4922,7 @@ local function BuildBody()
   -- several places opens a menu of them; the item history, Refresh, the item's answer and the
   -- curator's action are the window's own
   window.SecretPanel = Recollect.UI.SecretPanel.Create(window, {
-    pin = function(parent, size) return WaypointButton(parent, size or LINE_MAP) end,
+    pin = function(parent, size) return WaypointButton(parent, size or LAYOUT.LINE_MAP) end,
     onWaypoint = function(place) SetWaypoint(place) end, waypointTip = WaypointTooltip,
     placesMenu = Detail.SecretPlacesMenu, menu = Detail.SecretMenu, links = EnableLinks,
     hyper = function(text, links, once) return Hyper.Text(text, links, "s", once) end,
@@ -4767,10 +4933,10 @@ local function BuildBody()
     readState = function() return Detail.secretReadAt, Detail.secretReadFailed == true end,
     context = function() return Detail.SecretContext() end,
     curator = function() return Detail.SecretCurator() end })
-  window.SecretPanel:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -TOP)
-  window.SecretPanel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -PAD, 14)
-  for i = 1, MAP_BUTTONS do
-    local b = WaypointButton(child, LINE_MAP)
+  window.SecretPanel:SetPoint("TOPLEFT", window, "TOPLEFT", LAYOUT.PAD, -LAYOUT.TOP)
+  window.SecretPanel:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -LAYOUT.PAD, 14)
+  for i = 1, LAYOUT.MAP_BUTTONS do
+    local b = WaypointButton(child, LAYOUT.LINE_MAP)
     b:SetScript("OnClick", OnMapClick)
     b:SetScript("OnEnter", function(self) WaypointTooltip(self, self.place) end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -4792,7 +4958,7 @@ end
 local function BuildTabs()
   window.Tabs = {}
   for i, tab in ipairs(Data().TABS) do
-    local b = CreateFrame("Button", WINDOW_NAME .. "Tab" .. i, window, "PanelTabButtonTemplate")
+    local b = CreateFrame("Button", LAYOUT.WINDOW_NAME .. "Tab" .. i, window, "PanelTabButtonTemplate")
     b:SetText(tab.label)
     b:SetID(i)
     b:SetScript("OnClick", function() Detail.SetTab(tab.key) end)
@@ -4834,11 +5000,11 @@ end
 
 local function Build()
   window = CobySuite_Recollect.UI.CreateWindow({
-    name = WINDOW_NAME,
+    name = LAYOUT.WINDOW_NAME,
     title = CobySuite_Recollect.Utilities.WrapColor(Recollect.BRAND_COLOR, "Recollect") .. ": Item details",
     icon = Recollect.ICON,
-    width = WIDTH, height = HEIGHT,
-    resizable = { minWidth = 620, minHeight = 380, maxWidth = 1400, maxHeight = 240 + POOL * ROW_HEIGHT },
+    width = LAYOUT.WIDTH, height = LAYOUT.HEIGHT,
+    resizable = { minWidth = 620, minHeight = 380, maxWidth = 1400, maxHeight = 240 + LAYOUT.POOL * LAYOUT.ROW_HEIGHT },
     escapeCloses = true,
     persist = {
       svTable = function() return RECOLLECT_WINDOW_STATE end,
@@ -4878,6 +5044,8 @@ function Detail.Open(model, how)
   if not window or type(model) ~= "table" then return false end
   if shown and shown ~= model and how == nil then
     back[#back + 1] = shown
+    -- the last 50 items, each model holding its lines (Task #535: it grew without end)
+    if #back > 50 then table.remove(back, 1) end
     wipe(forward)
   end
   Fold.ForItem(model)
@@ -4891,8 +5059,11 @@ function Detail.Open(model, how)
     window:RestoreState()
     window:Show()
   end
-  PaintHeader()
+  -- the job first: the header's kind line reads the job, and painted before
+  -- it the previous item's showed (Task #535: a token read "A quest item");
+  -- OnProgress paints the header again when this one finishes
   StartJob()
+  PaintHeader()
   -- the Secret header's item history stays on the Secret tab when the item it walks to is in a secret too
   local stay = how ~= nil and activeTab == "secret" and model.source
     and #Recollect.UI.SecretPanel.Secrets(model.source.itemID) > 0
@@ -4947,14 +5118,14 @@ local lastVerdict, trailing = 0, false
 local function RefreshShown()
   if not shown or seams.Hidden(window) then return end
   local now = seams.Now()
-  if now - lastVerdict >= VERDICT_EVERY then
+  if now - lastVerdict >= LAYOUT.VERDICT_EVERY then
     lastVerdict = now
     Detail.Refresh()
     PaintHeader()
   elseif not trailing then
     -- the last change of a burst still reaches the verdict (PI-12)
     trailing = true
-    seams.After(VERDICT_EVERY - (now - lastVerdict), function()
+    seams.After(LAYOUT.VERDICT_EVERY - (now - lastVerdict), function()
       trailing = false
       RefreshShown()
     end)
@@ -5034,7 +5205,7 @@ if type(HandleModifiedItemClick) == "function" then
   end)
 end
 
-button = CreateFrame("Button", BUTTON_NAME, UIParent)
+button = CreateFrame("Button", LAYOUT.BUTTON_NAME, UIParent)
 button:Hide()
 -- a quest link waiting for its data (Detail.QuestLinkLoads)
 Detail.QuestLinkFrame = CreateFrame("Frame")
@@ -5058,8 +5229,10 @@ EventUtil.RegisterOnceFrameEventAndCallback("PLAYER_LOGIN", function()
     end
     Recollect.EventBus:Register(flagListener, { Recollect.Events.CuratorNotesChanged })
     -- An item name arriving: the table repaints at once; the Overview, whose
-    -- lines are built whole, once a burst of names has settled
-    local paintOverview = U.Coalesce(0.2, function()
+    -- lines are built whole, at most once a second while names load (Task
+    -- #535: every 0.2 s it was rebuilt for the background loads of rows it
+    -- doesn't show)
+    local paintOverview = U.Coalesce(1, function()
       if window and window:IsShown() and activeTab == "overview" then PaintOverview() end
     end)
     local paintSecret = U.Coalesce(0.2, function()
@@ -5077,7 +5250,7 @@ EventUtil.RegisterOnceFrameEventAndCallback("PLAYER_LOGIN", function()
       if activeTab == "overview" then PaintOverview() elseif activeTab == "secret" then Detail.PaintSecret() else window.Table:Paint() end
     end)
     Data().onNameMissed = function()
-      if repaint:IsPending() or nameRepaints >= NAME_REPAINTS then return end
+      if repaint:IsPending() or nameRepaints >= LAYOUT.NAME_REPAINTS then return end
       nameRepaints = nameRepaints + 1
       repaint:Call()
     end
@@ -5087,7 +5260,7 @@ end)
 
 Detail._test = {
   FOR = FOR,
-  -- ExplainLead(itemID, owner): WHAT IT'S FOR's lead lines (FOR.Explain) for
+  -- ExplainLead(itemID, owner): SUMMARY's lead lines (FOR.Explain) for
   -- an item not held, as the window builds them once its rows are read: the
   -- reference model and a details job run to its end, with the window's own
   -- queued jobs set aside; for the item audit's offline renderer (Task #445).

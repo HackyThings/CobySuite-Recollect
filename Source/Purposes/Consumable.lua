@@ -26,9 +26,12 @@
 -- (Cobanyte, 2026-10-01: about 300 older ales read Outdated before), so it
 -- only informs too; while its Use line loads it is Unknown, never Outdated.
 -- A consumable from the current expansion whose tooltip has a Use
--- line and that this character can use (C_PlayerInfo.CanUseItem) is Useful;
--- with no tooltip it is Unknown. A tooltip without a Use line only informs
--- ("what it's for isn't in its tooltip") when the item has no spell
+-- line and that this character can use (C_PlayerInfo.CanUseItem) is Useful.
+-- With no tooltip it is Unknown, of any age: an older kind each expansion
+-- replaces is Outdated only once its tooltip is read, since the exceptions
+-- above are decided from its Use line (Task #535). A tooltip without a Use
+-- line only informs ("what it's for isn't in its tooltip"), or lets an
+-- older replaced kind be Outdated, when the item has no spell
 -- (facts.hasSpell false):
 -- a tooltip read before the spell loaded lacks the line (contract rule 14,
 -- and a bank snapshot keeps such a read), so an item with a spell, or one
@@ -181,6 +184,21 @@ local function ExperimentAid(ctx)
   return false
 end
 
+-- Why the Use line can't decide yet, and the Unknown's category; nil when
+-- the tooltip has the line, or has none for an item with no spell (contract
+-- rules 2 and 14: no tooltip, a line still loading or failed, a spell the
+-- tooltip read doesn't show, or whether there is a spell can't be read)
+local function UseLineUnread(ctx)
+  local tip = ctx.Tooltip()
+  if not tip then return "its tooltip can't be read", "unreadable" end
+  if tip.useText then return nil end
+  if ctx.facts.spellLoading then return "its Use line is still loading", "loading" end
+  if ctx.facts.spellFailed then return "its Use line can't be loaded", "unreadable" end
+  if ctx.facts.hasSpell == false then return nil end
+  if ctx.facts.hasSpell then return "it has a spell, but the tooltip read shows no Use line" end
+  return "whether it has a Use effect can't be read"
+end
+
 -- Enum.TooltipDataLineType.UsageRequirement (43 in 12.1): "Requires Midnight Herbalism (1)"
 local USAGE_REQUIREMENT = (Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.UsageRequirement) or 43
 
@@ -236,7 +254,14 @@ R.Register({
     if age == "older" then
       -- Both sources place it in an older expansion (Facts.Item.Age)
       local text = ("%s %s"):format(lead, UseEffect.Older(expansion, source, patch))
-      if replaced then return R.Result(V.OUTDATED, text) end
+      if replaced then
+        -- whether it is a drink for fun, an experimenting aid, or for pet
+        -- battles or a novelty is read from its Use line: never Outdated
+        -- before that line can decide (Task #535)
+        local unread, category = UseLineUnread(ctx)
+        if unread then return R.Unknown(("%s; %s"):format(text, unread), nil, category) end
+        return R.Result(V.OUTDATED, text)
+      end
       return NotReplaced(ctx, text, age)
     end
     if age == "disagree" then
@@ -253,17 +278,10 @@ R.Register({
     local text = (words or OTHER)[2]
     -- Class 0 holds items with nothing to use (Vile Essence: "There's probably a
     -- use for this"); only one whose tooltip has a Use line is Useful
+    local unread, category = UseLineUnread(ctx)
+    if unread then return R.Unknown(text .. "; " .. unread, nil, category) end
     local tip = ctx.Tooltip()
-    if not tip then return R.Unknown(text .. "; its tooltip can't be read") end
-    if not tip.useText then
-      if ctx.facts.spellLoading then return R.Unknown(text .. "; its Use line is still loading", nil, "loading") end
-      if ctx.facts.spellFailed then return R.Unknown(text .. "; its Use line can't be loaded", nil, "unreadable") end
-      if ctx.facts.hasSpell == false then
-        return R.Info(text .. "; what it's for isn't in its tooltip")
-      end
-      if ctx.facts.hasSpell then return R.Unknown(text .. "; it has a spell, but the tooltip read shows no Use line") end
-      return R.Unknown(text .. "; whether it has a Use effect can't be read")
-    end
+    if not tip.useText then return R.Info(text .. "; what it's for isn't in its tooltip") end
     local okUse, canUse = Try(client.CanUseItem, ctx.stack.itemID)
     -- an item every way to get is gone for (an X record) and every use the
     -- data names is gone too is no live current-expansion consumable: it

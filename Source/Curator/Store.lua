@@ -862,10 +862,12 @@ function Store.FrozenLost(requestID)
   return false
 end
 
--- NextFrozen(): the oldest block not waiting for V nor rejected, or nil
-function Store.NextFrozen()
+-- NextFrozen(skip): the oldest block not waiting for V nor rejected, or
+-- nil; skip: { [block] = true } held back (a pull session already carries
+-- them, Sharing.lua)
+function Store.NextFrozen(skip)
   for _, block in ipairs(Store.DB().frozen) do
-    if not block.awaiting and not block.rejected then return block end
+    if not block.awaiting and not block.rejected and not (skip and skip[block]) then return block end
   end
   return nil
 end

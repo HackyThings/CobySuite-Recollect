@@ -141,7 +141,9 @@ function Membership.Read()
     if not name then unnamed = unnamed + 1 end
     local guid = type(info.guid) == "string" and not Secret(info.guid) and info.guid ~= "" and info.guid or nil
     local role = not Secret(info.role) and info.role or nil
-    local presence = Membership.PRESENCE[info.presence] or "unknown"
+    -- presence is not NeverSecret: a secret value can't be a table key
+    local rawPresence = info.presence
+    local presence = not Secret(rawPresence) and Membership.PRESENCE[rawPresence] or "unknown"
     local id = not Secret(memberId) and memberId or nil
     if name and role then
       map[name] = { name = name, role = role, presence = presence, nameFrom = from, isSelf = info.isSelf == true, guid = guid,
@@ -192,7 +194,13 @@ function Membership.Refresh()
   local tries = 0
   local function Try()
     tries = tries + 1
-    local read = Membership.Read()
+    -- a throw inside Read counts as a read that failed, so refreshing is always cleared
+    local okRead, read = pcall(Membership.Read)
+    if not okRead then
+      Host.Log("Curator members: the read failed with an error: %s", tostring(read))
+      stale = true   -- as every other failed read leaves it: authority isn't current
+      read = false
+    end
     if read or tries >= READY_TRIES then
       if not read then Host.Log("Curator members: the list wasn't ready after %d tries; the last good one stays", tries) end
       refreshing = false

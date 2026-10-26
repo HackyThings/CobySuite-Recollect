@@ -363,23 +363,10 @@ end
 
 local SECRET_FREQ = { once = true, ["repeat"] = true, unknown = true }
 
--- A secret's route flags as Facts.Relations reads a route's (its Flags,
--- local there): nil for none
+-- A secret's route flags as Facts.Relations reads a route's (Relations.Flags:
+-- nil for none, one shared read-only table per distinct text)
 local function RouteFlags(text)
-  if not text or text == "" then return nil end
-  local flags = {}
-  if text:find("x", 1, true) then flags.unavailable = true end
-  local faction = text:match("f(%d)")
-  if faction then flags.faction = tonumber(faction) end
-  for key, letter in pairs({ classes = "c", races = "R" }) do
-    local ids = text:match(letter .. "([%d%.]+)")
-    if ids then
-      flags[key] = {}
-      for id in ids:gmatch("%d+") do flags[key][tonumber(id)] = true end
-    end
-  end
-  if text:find("h", 1, true) then flags.event = true end
-  return flags
+  return Recollect.Facts.Relations.Flags(text)
 end
 
 -- Parse(sid, record): the secret, or nil and why (exposed for the suites)

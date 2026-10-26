@@ -91,10 +91,14 @@ R.Register({
     end
     if #opens == 0 and #usedAt == 0 then return nil end
     local questsReady = Recollect.Facts.Ready.Quests()
-    local open, looted, unread
+    -- unrecorded: an object it opens with no record to read its state from,
+    -- so "you've looted it" never stands on a partial read (Task #535)
+    local open, looted, unread, unrecorded
     for _, relation in ipairs(opens) do
       local object = Recollect.Facts.Vendors.Object(relation.id)
-      if object then
+      if not object then
+        unrecorded = true
+      else
         local done
         if object.questID and questsReady then
           local ok, value = Try(Recollect.Purposes.client.IsQuestFlaggedCompleted, object.questID)
@@ -118,7 +122,7 @@ R.Register({
     if any then
       local _, zone = Where(any)
       local headline = (zone and ("Opens %s in %s"):format(noun(any), zone) or ("Opens %s"):format(noun(any))) .. Holds(any)
-      if looted and not unread then
+      if looted and not unread and not unrecorded then
         local result = R.Unknown(headline .. "; you've looted it", headline)
         -- an NPC it is also used at is a use with no state read
         result.settled = #usedAt == 0 or nil

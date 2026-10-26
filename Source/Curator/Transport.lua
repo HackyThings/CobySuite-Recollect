@@ -30,8 +30,9 @@
 -- idle or resting, longer while moving (BUDGET) and in combat (a secret
 -- speed counts as combat), counted from the last send even when the queue
 -- had emptied since, so other addons keep room. AddonMessageThrottle (3:
--- the message was dropped) halves the rate, waits BACKOFF seconds and sends
--- it again (a receiver drops duplicate sequence numbers); a lost data part
+-- the message was dropped) waits BACKOFF seconds and sends it again (a
+-- receiver drops duplicate sequence numbers; the halved rate it also sets has
+-- already recovered by that send, so the wait is the whole effect); a lost data part
 -- is asked for again by N. A whisper the game refuses otherwise goes once
 -- more after BACKOFF. AddOnMessageLockdown pauses the queue until
 -- ADDON_RESTRICTION_STATE_CHANGED shows the Chat restriction gone, or, when
@@ -393,7 +394,9 @@ function Transport.SendOne()
     return nil
   end
   if result == RESULT.THROTTLE then
-    -- dropped by the game: sent again once the rate has come down
+    -- dropped by the game: sent again after BACKOFF. The cut below has
+    -- recovered by then (Interval resets it once BACKOFF has passed), so only
+    -- the wait takes effect
     scale = scale / 2
     recoverAt = (Seam("Clock") or 0) + Transport.BACKOFF
     return Transport.BACKOFF

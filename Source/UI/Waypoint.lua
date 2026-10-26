@@ -18,19 +18,18 @@
 -- second, makes no binding calls. Arm says whether the key is live, and the
 -- panel names it only then.
 --
--- The button sets the waypoint as Blizzard's own map click and /mappin do
--- (WaypointLocationDataProvider.lua): C_Map.CanSetUserWaypointOnMap, then
--- C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(...)) and
--- C_SuperTrack.SetSuperTrackedUserWaypoint(true). A map that takes no
--- waypoint (a city's inner map) is climbed to its parent, the position moved
--- through world coordinates. It never opens the world map: that path writes
--- map state from addon code (contract rule 29).
+-- The button sets the waypoint through the shared setter
+-- (CobySuite.Utilities.Waypoint): the game's own pin as Blizzard's map click
+-- sets it, a map that takes none (a city's inner map) climbed to its parent,
+-- never opening the world map (contract rule 29).
 --
 -- With TomTom loaded and the waypoint_provider option on "auto" (the
--- default; Cobanyte, 2026-09-28), the waypoint goes to TomTom instead, through
--- its own TomTom:AddWaypoint(mapID, x, y, { title, from }), which takes the
--- map it is given (no climbing). A TomTom call that fails falls back to the
--- game's pin. Other navigation addons that take TomTom's calls work the same.
+-- default; Cobanyte, 2026-09-28), the waypoint goes to TomTom first, on the
+-- map it is given (no climbing), its arrow pointed at it; a TomTom call that
+-- fails falls back to the game's pin. Other navigation addons that take
+-- TomTom's calls work the same. TomTom hides its arrow while it can't measure
+-- the distance (the player in an instance, or on another continent than the
+-- waypoint), and the chat line says so.
 -------------------------------------------------------------------------------
 local Waypoint = {}
 Recollect.UI.Waypoint = Waypoint
@@ -39,41 +38,31 @@ local Try = Recollect.Utilities.Try
 local Config = Recollect.Config
 
 local BUTTON_NAME = "RecollectWaypointButton"
-local MAX_CLIMB = 4
 
-local seams = {
-  CanSet = function(mapID) return C_Map.CanSetUserWaypointOnMap(mapID) end,
-  Point = function(mapID, x, y) return UiMapPoint.CreateFromCoordinates(mapID, x, y) end,
-  Set = function(point) return C_Map.SetUserWaypoint(point) end,
-  SuperTrack = function() return C_SuperTrack.SetSuperTrackedUserWaypoint(true) end,
-  MapInfo = function(mapID) return C_Map.GetMapInfo(mapID) end,
-  WorldPos = function(mapID, x, y) return C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(x, y)) end,
-  MapPos = function(continentID, worldPos, mapID) return C_Map.GetMapPosFromWorldPos(continentID, worldPos, mapID) end,
-  InCombat = function() return InCombatLockdown() end,
-  -- TomTom (an optional addon): its global and its AddWaypoint, or nil
-  TomTom = function()
-    local tomtom = rawget(_G, "TomTom")
-    return type(tomtom) == "table" and type(tomtom.AddWaypoint) == "function" and tomtom or nil
-  end,
-  Bind = function(owner, key) SetOverrideBindingClick(owner, true, key, BUTTON_NAME) end,
-  Clear = function(owner) ClearOverrideBindings(owner) end,
-  NpcName = function(npcID) return Recollect.Facts.Vendors.NpcName(npcID) end,
-  ItemName = function(itemID) return Recollect.Facts.Item.Name(itemID) end,
-  CurrencyName = function(currencyID)
-    local info = Recollect.Purposes.client.GetCurrencyInfo(currencyID)
-    return type(info) == "table" and info.name or nil
-  end,
-  QuestTitle = function(questID) return C_QuestLog.GetTitleForQuestID(questID) end,
-  -- Whether the item's G code on this creature (data format 22) is Pick
-  -- Pocket: true, false for another spell, nil when none names it
-  Pickpocket = function(itemID, npcID)
-    local Relations = Recollect.Facts.Relations
-    for _, relation in ipairs(Relations.Of(itemID, "gatheredBy")) do
-      if relation.npc == npcID then return relation.id == Relations.PICK_POCKET end
-    end
-    return nil
-  end,
-}
+-- The shared setter's seams (CanSet, Point, Set, SuperTrack, MapInfo,
+-- WorldPos, MapPos, TomTom, AddTomTom and TomTom's arrow and distance), with
+-- this file's own added, so a suite replaces any of them in one table
+local setter = CobySuite_Recollect.Utilities.Waypoint.New({ from = "Recollect" })
+local seams = setter.seams
+seams.InCombat = function() return InCombatLockdown() end
+seams.Bind = function(owner, key) SetOverrideBindingClick(owner, true, key, BUTTON_NAME) end
+seams.Clear = function(owner) ClearOverrideBindings(owner) end
+seams.NpcName = function(npcID) return Recollect.Facts.Vendors.NpcName(npcID) end
+seams.ItemName = function(itemID) return Recollect.Facts.Item.Name(itemID) end
+seams.CurrencyName = function(currencyID)
+  local info = Recollect.Purposes.client.GetCurrencyInfo(currencyID)
+  return type(info) == "table" and info.name or nil
+end
+seams.QuestTitle = function(questID) return C_QuestLog.GetTitleForQuestID(questID) end
+-- Whether the item's G code on this creature (data format 22) is Pick
+-- Pocket: true, false for another spell, nil when none names it
+seams.Pickpocket = function(itemID, npcID)
+  local Relations = Recollect.Facts.Relations
+  for _, relation in ipairs(Relations.Of(itemID, "gatheredBy")) do
+    if relation.npc == npcID then return relation.id == Relations.PICK_POCKET end
+  end
+  return nil
+end
 
 local target = nil        -- the waypoint the key sets now
 local bound = false
@@ -110,6 +99,7 @@ local ROLE_WORDS = {
   opens = "open it with %s",
   spot = "use %s here",
   found = "find %s here",
+  workOrder = "get %s from a work order",
 }
 -- A place whose name isn't read yet, by what the panel calls it
 local NOUNS = { ["the NPC"] = "An NPC", ["the vendor"] = "A vendor", ["the creature"] = "A creature",
@@ -164,25 +154,12 @@ end
 -- The position on mapID, or on the nearest parent map that takes a waypoint:
 -- mapID, x, y or nil
 function Waypoint.Placeable(mapID, x, y)
-  for _ = 1, MAX_CLIMB do
-    local okCan, can = Try(seams.CanSet, mapID)
-    if okCan and can == true then return mapID, x, y end
-    local okInfo, info = Try(seams.MapInfo, mapID)
-    local parent = okInfo and type(info) == "table" and info.parentMapID
-    if not parent or parent == 0 then return nil end
-    local okWorld, continentID, worldPos = Try(seams.WorldPos, mapID, x, y)
-    if not okWorld or not continentID or not worldPos then return nil end
-    local okMap, _, mapPos = Try(seams.MapPos, continentID, worldPos, parent)
-    if not okMap or type(mapPos) ~= "table" then return nil end
-    mapID, x, y = parent, mapPos.x, mapPos.y
-  end
-  return nil
+  return setter.Placeable(mapID, x, y)
 end
 
 -- Whether TomTom is loaded (it has AddWaypoint)
 function Waypoint.TomTomLoaded()
-  local ok, tomtom = pcall(seams.TomTom)
-  return ok and tomtom ~= nil
+  return setter.TomTomLoaded()
 end
 
 -- Whether a waypoint goes to TomTom now: the option and TomTom loaded
@@ -194,27 +171,27 @@ end
 -- Set(waypoint, provider): TomTom's or the game's map pin, as the option
 -- says (Waypoint.UsesTomTom), or as provider picks ("tomtom", "game": the
 -- item details menu's choice). Returns true and "TomTom" or "map" on
--- success, else false and why
+-- success, else false and why; then the setter's result (arrowNow: TomTom
+-- can point there now)
 function Waypoint.Set(waypoint, provider)
-  if type(waypoint) ~= "table" then return false, "no vendor known" end
+  if type(waypoint) ~= "table" then return false, CobySuite_Recollect.Utilities.Waypoint.WHY.noPlace end
   local tomtom
-  if provider == "tomtom" then tomtom = Waypoint.TomTomLoaded()
+  if provider == "tomtom" then tomtom = true
   elseif provider == "game" then tomtom = false
   else tomtom = Waypoint.UsesTomTom() end
-  if tomtom and tonumber(waypoint.mapID) and tonumber(waypoint.x) and tonumber(waypoint.y) then
-    local tomtom = seams.TomTom()
-    local ok = pcall(tomtom.AddWaypoint, tomtom, waypoint.mapID, waypoint.x, waypoint.y,
-      { title = Waypoint.Title(waypoint), from = "Recollect", persistent = false })
-    if ok then return true, "TomTom" end
+  local how, why, result = setter.Set(waypoint.mapID, waypoint.x, waypoint.y,
+    { title = tomtom and Waypoint.Title(waypoint) or nil, tomtom = tomtom, pin = "fallback" })
+  if how then return true, how, result end
+  return false, why, result
+end
+
+-- What a chat line adds when TomTom took a waypoint its arrow can't point
+-- to yet, or ""
+function Waypoint.ArrowNote(result)
+  if type(result) == "table" and result.tomtom and result.arrowNow == false then
+    return " TomTom's arrow shows once you're on that continent and out of any instance."
   end
-  local mapID, x, y = Waypoint.Placeable(waypoint.mapID, waypoint.x, waypoint.y)
-  if not mapID then return false, "that map takes no waypoint" end
-  local okPoint, point = Try(seams.Point, mapID, x, y)
-  if not okPoint or not point then return false, "the waypoint could not be made" end
-  local okSet, wasSet = Try(seams.Set, point)
-  if not okSet or wasSet == false then return false, "the game did not set the waypoint" end
-  pcall(seams.SuperTrack)
-  return true, "map"
+  return ""
 end
 
 local function Unbind()
@@ -223,7 +200,8 @@ local function Unbind()
     clearAfterCombat = true
     return
   end
-  pcall(seams.Clear, button)
+  local ok, err = pcall(seams.Clear, button)
+  if not ok then Recollect.Debug.Log("UI", "Waypoint key clear failed: %s", tostring(err)) end
   bound, boundKey, clearAfterCombat = false, nil, false
 end
 
@@ -242,8 +220,12 @@ function Waypoint.Arm(waypoint)
     return true, false
   end
   if seams.InCombat() then return false, true end
-  if bound then pcall(seams.Clear, button) end
-  local ok = pcall(seams.Bind, button, key)
+  if bound then
+    local cleared, clearErr = pcall(seams.Clear, button)
+    if not cleared then Recollect.Debug.Log("UI", "Waypoint key clear failed: %s", tostring(clearErr)) end
+  end
+  local ok, err = pcall(seams.Bind, button, key)
+  if not ok then Recollect.Debug.Log("UI", "Waypoint key bind failed: %s", tostring(err)) end
   bound, boundKey, clearAfterCombat = ok, ok and key or nil, false
   return bound, false
 end
@@ -265,9 +247,11 @@ end
 
 local function OnClick()
   if not target then return end
-  local ok, why = Waypoint.Set(target)
+  local ok, why, result = Waypoint.Set(target)
   if ok then
-    Recollect.Utilities.Message(("Waypoint set to %s in %s."):format(Waypoint.PlaceName(target), target.zone or "that zone"))
+    -- the same words as the details menu's (UI.DetailWindow SetWaypoint)
+    Recollect.Utilities.Message(("%s waypoint set to %s in %s.%s"):format(why == "TomTom" and "TomTom" or "Map",
+      Waypoint.PlaceName(target), target.zone or "that zone", Waypoint.ArrowNote(result)))
   else
     Recollect.Utilities.Message.Warn("No waypoint: " .. tostring(why) .. ".")
   end
@@ -281,6 +265,7 @@ button:SetScript("OnEvent", OnCombatEnded)
 
 Waypoint._test = {
   seams = seams,
+  RoleWords = ROLE_WORDS,
   Click = OnClick,
   CombatEnded = OnCombatEnded,
   -- The live state, to save before a suite scripts it and restore after

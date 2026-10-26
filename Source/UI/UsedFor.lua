@@ -29,7 +29,7 @@
 --   Found at a spot in Naigtal (22.9, 61.3)
 --   Drops from enemies in Zul'Aman
 --   Crafted by Blacksmithing: Spellbreaker's Blade
---   Listed in the Renown 12 rewards for Council of Dornogal (you're at 7)
+--   Listed in the rewards for Council of Dornogal at Renown level 12 (you're at 7)
 --   Sometimes offered on the Black Market Auction House
 --   Offered at the Trading Post (March 2025)
 --   Drops from Sylvanas Windrunner in Sanctum of Domination, per the Encounter Journal
@@ -146,8 +146,10 @@
 -- (Facts.Vendors.Encounter, the boss's name a journal link); a renown
 -- reward's faction and, on the logged-in character's copy only, whether its
 -- renown has reached the level (C_MajorFactions.GetMajorFactionData, read
--- live, "can't be read" when it fails); the Trading Post's month when the
--- data gives one. Like every source, none moves a verdict.
+-- live, "can't be read" when it fails; a Shadowlands covenant's, Task #517,
+-- through C_Covenants and only for the active covenant: CovenantRenown);
+-- the Trading Post's month when the data gives one. Like every source,
+-- none moves a verdict.
 --
 -- More lines (items 4, 5, 7): a task of the running neighborhood endeavor
 -- that names the item (Facts.Endeavors.UsesOf, the logged-in character's
@@ -187,6 +189,12 @@ local seams = {
   FactionData = function(factionID) return C_Reputation.GetFactionDataByID(factionID) end,
   -- A major faction's name and renown (MajorFactionData: name, renownLevel), or nil
   MajorFactionData = function(factionID) return C_MajorFactions.GetMajorFactionData(factionID) end,
+  -- A Shadowlands covenant (Task #517): its data (CovenantData: name, textureKit), the character's active covenant
+  -- (0 none) and that covenant's renown (CovenantsDocumentation, CovenantSanctumDocumentation; the renown answers for
+  -- the active covenant only)
+  CovenantData = function(covenantID) return C_Covenants.GetCovenantData(covenantID) end,
+  ActiveCovenant = function() return C_Covenants.GetActiveCovenantID() end,
+  CovenantRenown = function() return C_CovenantSanctumUI.GetRenownLevel() end,
   ClassName = function(classID)
     local info = C_CreatureInfo.GetClassInfo(classID)
     return info and info.className
@@ -1606,20 +1614,9 @@ local function OpensLine(relation, places, stateless, itemID)
   return { text = text, color = color, tier = tier, detail = detail, place = place }
 end
 
--- CombineLeads(itemID, owner, places): where combining the item leads (the
--- "leads" check's chains, Task #438: the Diver's Key Fragment makes the
--- Diver's Key, which opens a treasure holding the Ancient Amani Mask), as
--- lines: one "Leads to <end>" per end still to get, unread, had or for
--- someone else (Lead.MAX of them; plain ends only when nothing else is
--- there), each in its state's color with the end's name a link, then a line
--- per treasure on the way with its place (added to places, for the waypoint)
--- and whether it is looted. {} when combining it leads nowhere the data names.
--- relations: the item's own (Relations.For's list, which the caller holds):
--- only an item with a confirmed combine among them is followed
--- (one table: this file is near Lua 5.1's 200 locals)
-function Lead.CombineEnd(entry) return entry.via[1] ~= nil and entry.via[1].kind == "makes" end
--- a key's own chain too: what the treasure it opens holds, with its state (Task #439: every node of a chain says
--- what it leads to)
+-- The chain steps CombineLeads follows: a combine, and a key's own chain
+-- too: what the treasure it opens holds, with its state (Task #439: every
+-- node of a chain says what it leads to)
 function Lead.Keep(entry) return entry.via[1] ~= nil and (entry.via[1].kind == "makes" or entry.via[1].kind == "opens") end
 
 -- The names a treasure holds, each once (the Sunken Diver's Chest holds the
@@ -1749,6 +1746,23 @@ function Lead.PathDetail(relation, owner, stateless)
   return #texts > 0 and table.concat(texts, "; ") or nil
 end
 
+-- A kept source line's way back (line.path, set by a spot's or a combine's
+-- line) as its detail, its names added to the line's links as if heard while
+-- the line was worded. Only the lines COMES FROM keeps get one (Task #535:
+-- the walk ran for every line, those past MAX_SOURCES too, which nothing
+-- shows); the details window walks SourcePath itself
+function Lead.AddPath(line)
+  local path = line.path
+  if not path then return end
+  line.path = nil
+  local held = Build(function() return { detail = Lead.PathDetail(path.relation, path.owner, path.stateless) } end)
+  line.detail = held.detail
+  if held.links then
+    line.links = line.links or {}
+    for _, name in ipairs(held.links) do line.links[#line.links + 1] = name end
+  end
+end
+
 function Lead.Color(state)
   local colors, V = Colors(), Verdict()
   if state == "open" then return colors[V.USEFUL] end
@@ -1819,9 +1833,16 @@ function Lead.Opens(relations)
   return false
 end
 
--- CombinesIn(relations): whether an item's own relations hold a confirmed combine
-function UsedFor.CombinesIn(relations) return Lead.Combines(relations) end
-
+-- CombineLeads(itemID, owner, places, relations): where combining the item
+-- leads (the "leads" check's chains, Task #438: the Diver's Key Fragment
+-- makes the Diver's Key, which opens a treasure holding the Ancient Amani
+-- Mask), as lines: one "Leads to <end>" per end still to get, unread, had or
+-- for someone else (Lead.MAX of them; plain ends only when nothing else is
+-- there), each in its state's color with the end's name a link, then a line
+-- per treasure on the way with its place (added to places, for the waypoint)
+-- and whether it is looted. {} when combining it leads nowhere the data names.
+-- relations: the item's own (Relations.For's list, which the caller holds):
+-- only an item with a confirmed combine or a key among them is followed
 function UsedFor.CombineLeads(itemID, owner, places, relations)
   if not Lead.Combines(relations) and not Lead.Opens(relations) then return {} end
   owner = owner or Recollect.Verdicts.Rows.Owner()
@@ -2008,47 +2029,50 @@ end
 -- generated docs): our own table, for the wording only, since no game call
 -- maps a class to its armor type (IsItemPreferredArmorType needs a held
 -- item's location). A piece's own armor type is read from the item.
-local CLASS_ARMOR = { [1] = 4, [2] = 4, [3] = 3, [4] = 2, [5] = 1, [6] = 4, [7] = 3, [8] = 1, [9] = 1, [10] = 2,
+-- A class token's pieces and their words, one table (this file is near Lua
+-- 5.1's 200 locals, Task #535)
+local Token = {}
+Token.CLASS_ARMOR = { [1] = 4, [2] = 4, [3] = 3, [4] = 2, [5] = 1, [6] = 4, [7] = 3, [8] = 1, [9] = 1, [10] = 2,
   [11] = 2, [12] = 2, [13] = 3 }
-local ARMOR_WORDS = { "Cloth", "Leather", "Mail", "Plate" }   -- when the game's name can't be read
-local ARMOR_CLASS = 4   -- Enum.ItemClass.Armor
-local MAX_PIECES = 3    -- pieces a line names
+Token.ARMOR_WORDS = { "Cloth", "Leather", "Mail", "Plate" }   -- when the game's name can't be read
+Token.ARMOR_CLASS = 4   -- Enum.ItemClass.Armor
+Token.MAX_PIECES = 3    -- pieces a line names
 
 -- A piece's armor type (1 to 4), false for one that has none (a ring, a
 -- trinket, a cloak every class wears), nil when it can't be read
-local function ArmorType(itemID)
+function Token.ArmorType(itemID)
   local ok, equipLoc, classID, subclassID = Try(seams.ItemKind, itemID)
   if not ok or type(classID) ~= "number" then return nil end
-  if classID == ARMOR_CLASS and equipLoc ~= "INVTYPE_CLOAK" and type(subclassID) == "number" and ARMOR_WORDS[subclassID] then
+  if classID == Token.ARMOR_CLASS and equipLoc ~= "INVTYPE_CLOAK" and type(subclassID) == "number" and Token.ARMOR_WORDS[subclassID] then
     return subclassID
   end
   return false
 end
 
-local function ArmorName(armor)
+function Token.ArmorName(armor)
   local ok, name = Try(seams.ArmorTypeName, armor)
   if ok and type(name) == "string" and name ~= "" then return name end
-  return ARMOR_WORDS[armor]
+  return Token.ARMOR_WORDS[armor]
 end
 
-local function Listed(words)
+function Token.Listed(words)
   if #words < 2 then return words[1] or "" end
   return table.concat(words, ", ", 1, #words - 1) .. " and " .. words[#words]
 end
 
 -- "Death Knight, Paladin and Warrior": the classes that wear an armor type,
 -- by name; nil when a name can't be read
-local function Wearers(armor)
+function Token.Wearers(armor)
   local names = {}
-  for classID = 1, #CLASS_ARMOR do
-    if CLASS_ARMOR[classID] == armor then
+  for classID = 1, #Token.CLASS_ARMOR do
+    if Token.CLASS_ARMOR[classID] == armor then
       local ok, name = Try(seams.ClassName, classID)
       if not ok or type(name) ~= "string" or name == "" then return nil end
       names[#names + 1] = name
     end
   end
   table.sort(names)
-  return Listed(names)
+  return Token.Listed(names)
 end
 
 -- A token's pieces read for an owner: { armor = { [id] = type or false },
@@ -2056,12 +2080,12 @@ end
 -- the owner's armor type), ownArmor (nil when the owner's class isn't known),
 -- split (every piece has an armor type and they differ), single (the one
 -- armor type every piece has) }
-local function TokenPieces(ids, owner)
+function Token.TokenPieces(ids, owner)
   local out = { armor = {}, types = {}, unread = false, mine = {} }
-  out.ownArmor = owner and CLASS_ARMOR[owner.classID] or nil
+  out.ownArmor = owner and Token.CLASS_ARMOR[owner.classID] or nil
   local seen, every = {}, true
   for _, id in ipairs(ids) do
-    local armor = ArmorType(id)
+    local armor = Token.ArmorType(id)
     if armor == nil then out.unread = true end
     if not armor then every = false end
     out.armor[id] = armor or false
@@ -2075,20 +2099,19 @@ local function TokenPieces(ids, owner)
   out.single = every and #out.types == 1 and out.types[1] or nil
   return out
 end
-UsedFor.TokenPieces = TokenPieces
 
 -- "your armor type", or another character's ("Tanklite's armor type")
-local function Whose(owner)
+function Token.Whose(owner)
   if not owner or owner.isViewer ~= false then return "your" end
   return type(owner.name) == "string" and owner.name ~= "" and (owner.name .. "'s") or "this character's"
 end
 
-local function PieceNames(ids)
+function Token.PieceNames(ids)
   local names = {}
-  for i = 1, math.min(#ids, MAX_PIECES) do names[i] = ItemName(ids[i]) end
+  for i = 1, math.min(#ids, Token.MAX_PIECES) do names[i] = ItemName(ids[i]) end
   local more = #ids - #names
   if more > 0 then names[#names + 1] = ("%d more"):format(more) end
-  return Listed(names)
+  return Token.Listed(names)
 end
 
 -- One line for every piece a token gives (information only): "Gives the
@@ -2097,30 +2120,30 @@ end
 -- chosen by class and specialization (your armor type)"; "Gives one of 3
 -- items, chosen by class or specialization: A, B and C"; one piece alone
 -- "Using it gives X"
-local function TokenLine(ids, owner)
+function Token.TokenLine(ids, owner)
   local line = { color = U.Colors.LIGHT_GRAY, tier = TIER_INFO }
   if #ids == 1 then
     line.text = "Using it gives " .. ItemName(ids[1])
     return line
   end
-  local pieces = TokenPieces(ids, owner)
+  local pieces = Token.TokenPieces(ids, owner)
   if pieces.split then
     local types = {}
     for _, armor in ipairs(pieces.types) do
-      local who = Wearers(armor)
-      types[#types + 1] = who and (ArmorName(armor) .. " for " .. who) or ArmorName(armor)
+      local who = Token.Wearers(armor)
+      types[#types + 1] = who and (Token.ArmorName(armor) .. " for " .. who) or Token.ArmorName(armor)
     end
     line.detail = "One for each armor type: " .. table.concat(types, "; ")
     if #pieces.mine == 1 then
-      line.text = ("Gives the piece for %s armor type: %s (%s)"):format(Whose(owner), ItemName(pieces.mine[1]),
-        ArmorName(pieces.ownArmor))
+      line.text = ("Gives the piece for %s armor type: %s (%s)"):format(Token.Whose(owner), ItemName(pieces.mine[1]),
+        Token.ArmorName(pieces.ownArmor))
     elseif #pieces.mine > 1 then
       line.text = ("Gives one of %d %s pieces for %s armor type, by specialization: %s"):format(#pieces.mine,
-        ArmorName(pieces.ownArmor), Whose(owner), PieceNames(pieces.mine))
+        Token.ArmorName(pieces.ownArmor), Token.Whose(owner), Token.PieceNames(pieces.mine))
     else
       local names = {}
-      for _, armor in ipairs(pieces.types) do names[#names + 1] = ArmorName(armor) end
-      local own = pieces.ownArmor and ("; none is %s, %s armor type"):format(ArmorName(pieces.ownArmor), Whose(owner)) or ""
+      for _, armor in ipairs(pieces.types) do names[#names + 1] = Token.ArmorName(armor) end
+      local own = pieces.ownArmor and ("; none is %s, %s armor type"):format(Token.ArmorName(pieces.ownArmor), Token.Whose(owner)) or ""
       line.text = ("Gives one piece by armor type (%s)%s"):format(table.concat(names, ", "), own)
     end
     return line
@@ -2129,16 +2152,16 @@ local function TokenLine(ids, owner)
     local armor = pieces.single
     local state
     if pieces.ownArmor == armor then
-      state = Whose(owner) .. " armor type"
+      state = Token.Whose(owner) .. " armor type"
     else
-      local who = Wearers(armor)
+      local who = Token.Wearers(armor)
       state = who and ("worn by " .. who) or nil
     end
-    line.text = ("Gives one of %d %s pieces, chosen by class and specialization%s"):format(#ids, ArmorName(armor),
+    line.text = ("Gives one of %d %s pieces, chosen by class and specialization%s"):format(#ids, Token.ArmorName(armor),
       state and (" (" .. state .. ")") or "")
     return line
   end
-  line.text = ("Gives one of %d items, chosen by class or specialization: %s"):format(#ids, PieceNames(ids))
+  line.text = ("Gives one of %d items, chosen by class or specialization: %s"):format(#ids, Token.PieceNames(ids))
   return line
 end
 
@@ -2147,13 +2170,13 @@ end
 -- armor type" for the owner's; nil for a piece with no armor type, false
 -- when it can't be read. The second value is true for the owner's piece.
 function UsedFor.PieceWords(itemID, owner)
-  local armor = ArmorType(itemID)
+  local armor = Token.ArmorType(itemID)
   if armor == nil then return false end
   if not armor then return nil end
-  local own = owner and CLASS_ARMOR[owner.classID]
-  if own == armor then return ("%s, %s armor type"):format(ArmorName(armor), Whose(owner)), true end
-  local who = Wearers(armor)
-  return who and ("%s, worn by %s"):format(ArmorName(armor), who) or ArmorName(armor), false
+  local own = owner and Token.CLASS_ARMOR[owner.classID]
+  if own == armor then return ("%s, %s armor type"):format(Token.ArmorName(armor), Token.Whose(owner)), true end
+  local who = Token.Wearers(armor)
+  return who and ("%s, worn by %s"):format(Token.ArmorName(armor), who) or Token.ArmorName(armor), false
 end
 
 -- "Combines with the Reinforced Amani Haft and Toughened Amani Leather Wrap
@@ -2332,19 +2355,49 @@ function Renown(factionID, level, readState)
   return now >= level and "reached" or "short", name, now, data
 end
 
--- RenownWords(level, name): "Listed in the Renown 12 rewards for Council of
--- Dornogal" (Task #341). The game's reward type is a display type only, with
--- no quantity, one-time or purchase field, so the words promise no grant, no
--- amount and no unlock; the item is only named among that level's rewards
-function UsedFor.RenownWords(level, name)
-  return ("Listed in the Renown %d rewards for %s"):format(level or 0, name)
+-- UsedFor.CovenantRenown(covenantID, level, readState) (Task #517): Renown's
+-- answer for a Shadowlands covenant's renown. The game answers the renown of
+-- the active covenant only, so a state is read only when the owner's active
+-- covenant is this one ("reached", "short" with the renown now, "unread");
+-- nil for another covenant or when readState is false. The name is the
+-- covenant's (CovenantData), else nil
+function UsedFor.CovenantRenown(covenantID, level, readState)
+  local IsSecret = Recollect.Utilities.IsSecret
+  local ok, data = Try(seams.CovenantData, covenantID)
+  data = ok and type(data) == "table" and data or nil
+  local name = data and data.name
+  if IsSecret(name) or type(name) ~= "string" or name == "" then name = nil end
+  if not readState then return nil, name, nil, data end
+  local okA, active = Try(seams.ActiveCovenant)
+  if not okA or IsSecret(active) or type(active) ~= "number" then return "unread", name, nil, data end
+  if active ~= covenantID then return nil, name, nil, data end
+  local okR, now = Try(seams.CovenantRenown)
+  if not okR or IsSecret(now) or not CobySuite_Recollect.Utilities.IsFiniteNumber(now) or type(level) ~= "number" then
+    return "unread", name, nil, data
+  end
+  return now >= level and "reached" or "short", name, now, data
 end
 
--- "Listed in the Renown 12 rewards for Council of Dornogal (you're at 7)"
+-- RenownWords(level, name): "Listed in the rewards for Council of Dornogal at
+-- Renown level 12" (Task #341; the level's words since Task #517's q517-01 r3).
+-- The game's reward type is a display type only, with no quantity, one-time or
+-- purchase field, so the words promise no grant, no amount and no unlock; the
+-- item is only named among that level's rewards. A covenant's (Task #517,
+-- covenant true): "Listed in the Kyrian covenant's rewards at Renown level
+-- 48", "a covenant's" when its name can't be read
+function UsedFor.RenownWords(level, name, covenant)
+  if covenant then
+    return ("Listed in %s rewards at Renown level %d"):format(name and ("the " .. name .. " covenant's") or "a covenant's",
+      level or 0)
+  end
+  return ("Listed in the rewards for %s at Renown level %d"):format(name, level or 0)
+end
+
+-- "Listed in the rewards for Council of Dornogal at Renown level 12 (you're at 7)"
 local function RenownLine(relation, stateless)
   local level = relation.level or 0
-  local state, name, now = Renown(relation.id, level, not stateless)
-  local text = UsedFor.RenownWords(level, name)
+  local state, name, now = (relation.covenant and UsedFor.CovenantRenown or Renown)(relation.id, level, not stateless)
+  local text = UsedFor.RenownWords(level, name, relation.covenant)
   local V, colors = Verdict(), Colors()
   if state == "reached" then return { text = text .. " (reached)", color = colors[V.DONE], tier = TIER_CLOSED } end
   if state == "short" then
@@ -2451,6 +2504,152 @@ local function StorePromotionLine(relation)
   return { text = text, color = U.Colors.LIGHT_GRAY }
 end
 
+-- Data format 23 (Task #493): the activities of the L code past a Delve, by Relations.ACTIVITY_KINDS' ids (module
+-- fields, not file locals: this file's main chunk is at Lua 5.1's 200-local limit)
+UsedFor.ACTIVITY_TEXT = {
+  [1] = "A reward for completing a random dungeon or raid through the Group Finder",
+  [2] = "A reward for completing a random Timewalking dungeon",
+  [3] = "A reward for quests done in Party Sync",
+  [4] = "A reward for taking part in the Trial of Style",
+  -- Task #517: 5, a Torghast memory, is worded by UsedFor.TorghastWords (its wing and layer)
+  [6] = "A reward for filling a patron's crafting order",
+}
+UsedFor.ACTIVITY_SUMMARY = {
+  [1] = "comes from completing a random dungeon or raid through the Group Finder",
+  [2] = "comes from completing a random Timewalking dungeon",
+  [3] = "comes from quests done in Party Sync",
+  [4] = "comes from taking part in the Trial of Style",
+  [5] = "drops in Torghast",
+  [6] = "comes from filling patrons' crafting orders",
+  [7] = "comes from garrison work orders",
+}
+
+-- Task #517: a Torghast memory (L5), "Can drop in Skoldus Hall, a wing of Torghast, on layer 3 or higher": the wing's
+-- name is its achievement's, read live (Facts.Achievements), "a wing of Torghast" when it can't be read, "Torghast"
+-- alone when the data names no wing; no layer words when none is known
+-- (TorghastPlace is the words after "Can drop in ", the pinned view's row name)
+function UsedFor.TorghastPlace(relation)
+  local where = "Torghast"
+  if relation.achievement then
+    local name = UsedFor.TorghastWing(relation.achievement)
+    where = name and (name .. ", a wing of Torghast") or "a wing of Torghast"
+  end
+  if relation.layer then where = ("%s, on layer %d or higher"):format(where, relation.layer) end
+  return where
+end
+
+function UsedFor.TorghastWords(relation)
+  return "Can drop in " .. UsedFor.TorghastPlace(relation)
+end
+
+-- The pinned view's Torghast row (q517-01 r3: "Torghast: Torghast, on layer 6 or higher" said Torghast twice): its
+-- name under the row's "Torghast" label, "The Soulforges, on layer 3 or higher"; and true second when the words
+-- stand alone, the label left out: "Torghast, on layer 6 or higher" with no wing, "Torghast, in a wing whose name
+-- can't be read, on layer 3 or higher"
+function UsedFor.TorghastRow(relation)
+  local layer = relation.layer and (", on layer %d or higher"):format(relation.layer) or ""
+  if not relation.achievement then return "Torghast" .. layer, true end
+  local name = UsedFor.TorghastWing(relation.achievement)
+  if not name then return "Torghast, in a wing whose name can't be read" .. layer, true end
+  return name .. layer, false
+end
+
+-- A Torghast wing's name, its achievement's read live; nil when it can't be read
+function UsedFor.TorghastWing(achievementID)
+  local wing = Recollect.Facts.Achievements.Get(achievementID)
+  local name = wing and wing.name
+  if type(name) ~= "string" or name == "" or Recollect.Utilities.IsSecret(name) then return nil end
+  return name
+end
+
+-- Task #521: a garrison work order's reward (L7), "A reward from a garrison work order at <NPC> (<zone>), for Broken
+-- Bones": the NPC taking the order (Vendors.Describe, its place a waypoint, as a "Used at" line's) and the
+-- order's input item, heard as an item link; "a garrison work order, for Broken Bones" while the NPC can't be named
+-- or placed
+function UsedFor.WorkOrderLine(relation, places, itemID)
+  local who, npc = Recollect.Facts.Vendors.Describe(relation.npc, "an NPC")
+  if npc and places then
+    npc.what, npc.role, npc.itemID = "the NPC", "workOrder", itemID
+    places[#places + 1] = npc
+  end
+  local text = ("A reward from a garrison work order%s, for %s"):format(who and (" at " .. who) or "",
+    ItemName(relation.input))
+  return { text = text, color = U.Colors.LIGHT_GRAY, place = npc }
+end
+
+-- UsedFor.WorkOrdersOf(inputID): the rewards of the garrison work orders an item is the input of, { { itemID, npc } }
+-- in item order, one per reward and NPC: every item whose live L7 code names it (Task #521: the reverse of the
+-- rewards' codes, so the input item's window names what its orders give; searched once per input, as TokensOf
+-- searches for a class token, and kept for the session while the data stays the same table)
+UsedFor.workOrderCache = { data = nil, byInput = {} }
+
+function UsedFor.WorkOrdersOf(inputID)
+  if not Recollect.Utilities.IsPositiveID(inputID) then return {} end
+  local cache = UsedFor.workOrderCache
+  local data = Recollect.Data and Recollect.Data.Relations
+  local B = type(data) == "table" and data.B or nil
+  if cache.data ~= B then cache.data, cache.byInput = B, {} end
+  local list = cache.byInput[inputID]
+  if list then return list end
+  list = {}
+  local version = Recollect.Facts.DataVersion
+  if version and not version.Ok() then return list end
+  local needle = "L7."
+  local ok = pcall(function()
+    for _, bucket in pairs(type(B) == "table" and B or {}) do
+      if type(bucket) == "string" and bucket:find(needle, 1, true) then
+        for item, codes in bucket:gmatch("\30(%d+)\31([^\30]*)") do
+          item = tonumber(item)
+          if codes:find(needle, 1, true) then
+            local seen = {}
+            for _, relation in ipairs(Relations().Of(item, "activityReward")) do
+              if relation.id == 7 and relation.input == inputID and not seen[relation.npc]
+                  and not (relation.flags and relation.flags.unavailable) then
+                seen[relation.npc] = true
+                list[#list + 1] = { itemID = item, npc = relation.npc }
+              end
+            end
+          end
+        end
+      end
+    end
+  end)
+  if not ok then return {} end   -- not kept: asked again next time
+  table.sort(list, function(a, b) return a.itemID < b.itemID or (a.itemID == b.itemID and a.npc < b.npc) end)
+  cache.byInput[inputID] = list
+  return list
+end
+
+-- How many rewards the work orders an NPC takes for an item give (WorkOrdersOf), 0 when none
+function UsedFor.WorkOrderCount(inputID, npcID)
+  local n = 0
+  for _, order in ipairs(UsedFor.WorkOrdersOf(inputID)) do
+    if order.npc == npcID then n = n + 1 end
+  end
+  return n
+end
+
+-- The "Used at" line's detail on a work order's input: "They give <reward>, <reward>, <reward> and 181 more items",
+-- the first MAX_WORK_ORDER_NAMES rewards named, each heard as an item link; the details window lists
+-- them all under Work orders give
+UsedFor.MAX_WORK_ORDER_NAMES = 3
+function UsedFor.WorkOrderGives(inputID, npcID)
+  local names, total = {}, 0
+  for _, order in ipairs(UsedFor.WorkOrdersOf(inputID)) do
+    if order.npc == npcID then
+      total = total + 1
+      if total <= UsedFor.MAX_WORK_ORDER_NAMES then names[#names + 1] = ItemName(order.itemID) end
+    end
+  end
+  if total == 0 then return nil end
+  local more = total - #names
+  if more > 0 then
+    return ("They give %s and %d more %s"):format(table.concat(names, ", "), more, more == 1 and "item" or "items")
+  end
+  if #names == 1 then return "They give " .. names[1] end
+  return ("They give %s and %s"):format(table.concat(names, ", ", 1, #names - 1), names[#names])
+end
+
 local NEW_SOURCES = {
   journalDrop = JournalLine,
   renownReward = RenownLine,
@@ -2460,6 +2659,11 @@ local NEW_SOURCES = {
   skinnedFrom = SkinnedLine,
   seasonDrop = function() return { text = SEASON_DROP_TEXT, color = U.Colors.LIGHT_GRAY } end,
   delveReward = function() return { text = DELVE_REWARD_TEXT, color = U.Colors.LIGHT_GRAY } end,
+  activityReward = function(relation, _, places, itemID)
+    if relation.id == 7 then return UsedFor.WorkOrderLine(relation, places, itemID) end
+    local text = relation.id == 5 and UsedFor.TorghastWords(relation) or UsedFor.ACTIVITY_TEXT[relation.id]
+    return text and { text = text, color = U.Colors.LIGHT_GRAY } or nil
+  end,
   storePromotion = StorePromotionLine,
 }
 UsedFor.SEASON_DROP_TEXT = SEASON_DROP_TEXT
@@ -2662,7 +2866,6 @@ function UsedFor.MissionRow(relation, owner)
   local state = #parts > 0 and (table.concat(parts, "; "):gsub("^%l", string.upper)) or nil
   return name, state, has
 end
-UsedFor.MISSION_SYSTEMS = MISSION_SYSTEMS
 
 -- Data format 21 (Task #405): an ensemble piece's look comes with its
 -- ensemble. Buying or using the ensemble collects the piece's appearance,
@@ -2754,7 +2957,13 @@ local function Line(relation, places, budget, stateless, itemID, owner, tip)
       places[#places + 1] = npc
     end
     local takes = (relation.count or 1) > 1 and (": takes %s"):format(Recollect.Utilities.Count(relation.count)) or ""
-    return { text = "Used at " .. who .. takes, color = U.Colors.LIGHT_GRAY, place = npc }
+    -- the input of that NPC's garrison work orders says what they give (Task #521, the rewards' L7 reversed)
+    local orders = UsedFor.WorkOrderCount(itemID, relation.id)
+    if orders > 0 then
+      takes = ("%s, for garrison work orders that give %s"):format(takes, orders == 1 and "1 item" or (orders .. " items"))
+    end
+    return { text = "Used at " .. who .. takes, color = U.Colors.LIGHT_GRAY, place = npc,
+      detail = orders > 0 and UsedFor.WorkOrderGives(itemID, relation.id) or nil }
   end
   if kind == "soldBy" then
     local seller, vendor = Recollect.Facts.Vendors.Describe(relation.id)
@@ -2796,7 +3005,7 @@ local function Line(relation, places, budget, stateless, itemID, owner, tip)
   if kind == "reputation" then return ReputationLine(relation, stateless, owner) end
   if kind == "lure" then return LureLine(relation, stateless, owner) end
   -- data format 16: a class token's piece on a route that doesn't serve this
-  -- character (the ones that do are one line, TokenLine)
+  -- character (the ones that do are one line, Token.TokenLine)
   if kind == "givesByClass" then return { text = "Can give " .. ItemName(relation.id), color = U.Colors.LIGHT_GRAY } end
   -- data format 17: what buys it, a zone's activities, Archaeology
   if kind == "boughtWith" then return BoughtWithLine(relation, places, itemID) end
@@ -2825,14 +3034,15 @@ local function Line(relation, places, budget, stateless, itemID, owner, tip)
     -- looted or not, from its loot quest (Task #439), on the logged-in character's copy
     local looted = not stateless and object and Recollect.Facts.Chains.LootState(relation.id, owner or { isViewer = true })
     local state = (looted == "done" and " (looted)") or (looted == "open" and " (not looted yet)") or ""
-    -- the way back: what opens it and how you get that (Task #439)
-    local detail = Lead.PathDetail(relation, owner, stateless)
-    if not zone then return { text = "Found at a spot in the world" .. opened .. state, color = U.Colors.LIGHT_GRAY, detail = detail } end
+    -- the way back: what opens it and how you get that (Task #439), worded
+    -- only if COMES FROM keeps the line (Lead.AddPath)
+    local path = { relation = relation, owner = owner, stateless = stateless }
+    if not zone then return { text = "Found at a spot in the world" .. opened .. state, color = U.Colors.LIGHT_GRAY, path = path } end
     local place = { mapID = object.mapID, x = object.x, y = object.y, zone = zone, what = "the spot", role = "found",
       itemID = itemID }
     places[#places + 1] = place
     return { text = ("Found at a spot in %s (%.1f, %.1f)%s%s"):format(zone, object.x * 100, object.y * 100, opened, state),
-      color = U.Colors.LIGHT_GRAY, place = place, detail = detail }
+      color = U.Colors.LIGHT_GRAY, place = place, path = path }
   end
   if kind == "criterion" then
     return AchievementLine(Recollect.Facts.Achievements.Get(relation.id, relation.criteria), relation.id, nil, stateless)
@@ -2845,7 +3055,7 @@ local function Line(relation, places, budget, stateless, itemID, owner, tip)
     local have = not stateless and Owned(relation.id) or nil
     local text = ("Made from %s %s"):format(N(relation.count or 1), ItemName(relation.id))
     return { text = have and ("%s (you have %s of those)"):format(text, N(have)) or text, color = U.Colors.LIGHT_GRAY,
-      detail = Lead.PathDetail(relation, owner, stateless) }
+      path = { relation = relation, owner = owner, stateless = stateless } }
   end
   if kind == "recipeFor" then return { text = "Teaches how to make " .. ItemName(relation.id), color = U.Colors.LIGHT_GRAY } end
   if kind == "teaches" then return TeachesLine(relation, stateless) end
@@ -3306,7 +3516,7 @@ function UsedFor.Lines(itemID, stack, owner, opts)
   Append(lines, LinkedLines(linked, stateless, itemID))
   -- where combining it leads (Task #438)
   Append(lines, UsedFor.CombineLeads(itemID, owner, places, relations))
-  if #pieces > 0 then lines[#lines + 1] = Build(TokenLine, pieces, owner) end
+  if #pieces > 0 then lines[#lines + 1] = Build(Token.TokenLine, pieces, owner) end
   local legacy = (opts.tip or opts.facts) and LegacyLine(itemID, opts.facts, opts.tip, stateless) or nil
   if legacy then lines[#lines + 1] = legacy end
   if owner.isViewer then
@@ -3352,7 +3562,10 @@ function UsedFor.Lines(itemID, stack, owner, opts)
   -- Where it comes from keeps the relations' order, then "and N more"
   local merged, comesFrom = Merge(sources), {}
   local maxSources = MAX_SOURCES
-  for i = 1, math.min(#merged, maxSources) do comesFrom[i] = merged[i] end
+  for i = 1, math.min(#merged, maxSources) do
+    comesFrom[i] = merged[i]
+    Lead.AddPath(merged[i])
+  end
   if #merged > maxSources then comesFrom[#comesFrom + 1] = More(("and %d more"):format(#merged - maxSources)) end
   if pendingSources > 0 then comesFrom[#comesFrom + 1] = More(("%d more still being checked"):format(pendingSources)) end
   local removed = RemovedLine(itemID)
@@ -3478,6 +3691,9 @@ function UsedFor.SourceWords(itemID, owner)
     if name then return "crafted with the recipe " .. name end
   end
   if #Live("delveReward") > 0 then return "comes from completing a Delve" end
+  for _, relation in ipairs(Live("activityReward")) do
+    if UsedFor.ACTIVITY_SUMMARY[relation.id] then return UsedFor.ACTIVITY_SUMMARY[relation.id] end
+  end
   for _, relation in ipairs(Live("storePromotion")) do
     if STORE_PROMOTION_SUMMARY[relation.id] then return STORE_PROMOTION_SUMMARY[relation.id] end
   end
@@ -3573,8 +3789,11 @@ end
 -- UI.Icons kind beside it, one on every step so the column is never ragged
 -- (Task #411): a check, an empty circle (blue in progress, green with its
 -- materials held), the waiting mark, the warning, and a gray dash for a step
--- the game reports nothing about, or one only its own character can be asked
-local SECRET_STATES = {
+-- the game reports nothing about, or one only its own character can be asked.
+-- The secrets' helpers are one table (this file is near Lua 5.1's 200
+-- locals, Task #535)
+local Secret = {}
+Secret.SECRET_STATES = {
   done = { word = "Done", tier = TIER_CLOSED, filter = "have", mark = "done" },
   ready = { word = "Materials ready", tier = TIER_OPEN, filter = "missing", mark = "ready" },
   progress = { word = "In progress", tier = TIER_OPEN, filter = "missing", mark = "progress" },
@@ -3584,10 +3803,10 @@ local SECRET_STATES = {
   character = { word = "Check on %s", tier = TIER_INFO, filter = "none", mark = "untracked" },
   untracked = { word = "Not tracked by the game", tier = TIER_INFO, filter = "none", mark = "untracked" },
 }
-local FREQ_WORDS = { w = { done = "Done this week", todo = "Pending this week" },
+Secret.FREQ_WORDS = { w = { done = "Done this week", todo = "Pending this week" },
   d = { done = "Done today", todo = "Pending today" } }
 
-local function SecretStateColor(state)
+function Secret.SecretStateColor(state)
   local V, colors = Verdict(), Colors()
   if state == "done" then return colors[V.DONE] end
   if state == "ready" then return colors[V.USE] end
@@ -3597,37 +3816,37 @@ local function SecretStateColor(state)
 end
 
 -- "20 Inert Phoenix Ash" (an item reference with its count)
-local function CountedItem(ref)
+function Secret.CountedItem(ref)
   local name = ItemName(ref.id)
   if (ref.count or 1) > 1 then return ("%d %s"):format(ref.count, name) end
   return name
 end
 
-local function JoinWords(list)
+function Secret.JoinWords(list)
   if #list <= 1 then return list[1] or "" end
   return table.concat(list, ", ", 1, #list - 1) .. " and " .. list[#list]
 end
 
-local function ItemList(refs)
+function Secret.ItemList(refs)
   local words = {}
-  for i, ref in ipairs(refs) do words[i] = CountedItem(ref) end
-  return JoinWords(words)
+  for i, ref in ipairs(refs) do words[i] = Secret.CountedItem(ref) end
+  return Secret.JoinWords(words)
 end
 
 -- An NPC's name as a link of Recollect's own (rule 36): INFO_BLUE, a boss
 -- the journal knows in the journal's color (as DetailData.LinkColor colors one)
-local function NpcNamed(npcID, name)
+function Secret.NpcNamed(npcID, name)
   local Vendors = Recollect.Facts.Vendors
   local boss = Vendors.Boss(npcID)
   return Named("npc", npcID, name, nil, boss and boss.link and Vendors.JOURNAL_COLOR or U.Colors.INFO_BLUE)
 end
 
-local function NpcWords(npcID)
-  return NpcNamed(npcID, Recollect.Facts.Vendors.NpcName(npcID)) or "an NPC"
+function Secret.NpcWords(npcID)
+  return Secret.NpcNamed(npcID, Recollect.Facts.Vendors.NpcName(npcID)) or "an NPC"
 end
 
 -- A step's place: its own, else its NPC's or its object's, as a waypoint place
-local function StepPlace(step, itemID)
+function Secret.StepPlace(step, itemID)
   local Vendors = Recollect.Facts.Vendors
   local mapID, x, y = nil, nil, nil
   if step.at then
@@ -3642,21 +3861,20 @@ local function StepPlace(step, itemID)
   if not mapID then return nil end
   return { mapID = mapID, x = x, y = y, zone = Vendors.ZoneName(mapID), what = "the step", role = "found", itemID = itemID }
 end
-UsedFor.SecretStepPlace = StepPlace
 
 -- Where a looted item comes from: up to two creatures, else a zone (its name
 -- a zone link; Task #411)
-local function LootWords(itemID)
+function Secret.LootWords(itemID)
   local R = Relations()
   local names, event = {}, false
   for _, relation in ipairs(R.Of(itemID, "dropsFrom") or {}) do
     if relation.flags and relation.flags.event then event = true end
     local name = Recollect.Facts.Vendors.NpcName(relation.id)
-    if name and #names < 2 then names[#names + 1] = NpcNamed(relation.id, name) end
+    if name and #names < 2 then names[#names + 1] = Secret.NpcNamed(relation.id, name) end
   end
   local text
   if #names > 0 then
-    text = " from " .. JoinWords(names)
+    text = " from " .. Secret.JoinWords(names)
   else
     local zone = (R.Of(itemID, "zoneDrop") or {})[1]
     local zoneName = zone and Recollect.Facts.Vendors.ZoneName(zone.id)
@@ -3670,39 +3888,39 @@ end
 function UsedFor.SecretStepText(secret, step, itemID)
   local Secrets = Recollect.Facts.Secrets
   if step.say then return Secrets.Text(step.say) or ("Step " .. step.label) end
-  local place = StepPlace(step, itemID)
+  local place = Secret.StepPlace(step, itemID)
   local zone = place and place.zone
   if zone then Named("zone", place.mapID, zone, nil, U.Colors.INFO_BLUE) end
   local act = step.action
   local text
   if act == "buy" then
-    text = ("Buy %s from %s"):format(ItemList(step.products), step.npc and NpcWords(step.npc) or "a vendor")
+    text = ("Buy %s from %s"):format(Secret.ItemList(step.products), step.npc and Secret.NpcWords(step.npc) or "a vendor")
     if zone then text = text .. " in " .. zone end
-    if #step.takes > 0 then text = text .. " for " .. ItemList(step.takes) end
+    if #step.takes > 0 then text = text .. " for " .. Secret.ItemList(step.takes) end
   elseif act == "trade" then
-    text = ("Hand %s to %s for %s"):format(ItemList(step.takes), step.npc and NpcWords(step.npc) or "an NPC",
-      CountedItem(step.makes))
+    text = ("Hand %s to %s for %s"):format(Secret.ItemList(step.takes), step.npc and Secret.NpcWords(step.npc) or "an NPC",
+      Secret.CountedItem(step.makes))
   elseif act == "loot" then
-    text = "Get " .. CountedItem(step.makes) .. LootWords(step.makes.id)
+    text = "Get " .. Secret.CountedItem(step.makes) .. Secret.LootWords(step.makes.id)
   elseif act == "gather" then
-    text = ("Collect %s from a spot%s"):format(CountedItem(step.makes), zone and (" in " .. zone) or "")
+    text = ("Collect %s from a spot%s"):format(Secret.CountedItem(step.makes), zone and (" in " .. zone) or "")
   elseif act == "click" then
     text = zone and ("Click the spot in %s (%.1f, %.1f)"):format(zone, place.x * 100, place.y * 100) or "Click the spot"
-    if #step.products > 0 then text = text .. " to get " .. ItemList(step.products) end
+    if #step.products > 0 then text = text .. " to get " .. Secret.ItemList(step.products) end
   elseif act == "use" then
-    text = ("Use %s"):format(ItemList(#step.tools > 0 and step.tools or step.takes))
-    if #step.products > 0 then text = text .. " to get " .. ItemList(step.products) end
+    text = ("Use %s"):format(Secret.ItemList(#step.tools > 0 and step.tools or step.takes))
+    if #step.products > 0 then text = text .. " to get " .. Secret.ItemList(step.products) end
     if zone then text = text .. " in " .. zone end
   elseif act == "talk" then
-    text = "Talk to " .. NpcWords(step.npc) .. (zone and (" in " .. zone) or "")
+    text = "Talk to " .. Secret.NpcWords(step.npc) .. (zone and (" in " .. zone) or "")
   elseif act == "kill" then
-    text = "Defeat " .. NpcWords(step.npc) .. (zone and (" in " .. zone) or "")
+    text = "Defeat " .. Secret.NpcWords(step.npc) .. (zone and (" in " .. zone) or "")
   elseif act == "quest" then
     local title = QuestState(step.quest, Recollect.Facts.QuestInfo.FrameBudget(), true)
     text = ("Turn in %s"):format(title or ("quest " .. step.quest))
-    if step.npc then text = text .. " to " .. NpcWords(step.npc) end
+    if step.npc then text = text .. " to " .. Secret.NpcWords(step.npc) end
     if zone then text = text .. " in " .. zone end
-    if #step.takes > 0 then text = text .. ", with " .. ItemList(step.takes) end
+    if #step.takes > 0 then text = text .. ", with " .. Secret.ItemList(step.takes) end
   elseif act == "fish" then
     text = zone and ("Fish in %s"):format(zone) or "Fish"
   elseif act == "go" then
@@ -3720,7 +3938,7 @@ end
 -- (true, false, or nil when that can't be read or isn't the viewer's to
 -- read) and, for a hidden flag a step of the secret sets, that step's label
 -- (the Secret tab words it as that step, with a jump link)
-local function NeedWords(secret, ref, owner, budget)
+function Secret.NeedWords(secret, ref, owner, budget)
   local kind, id = ref.kind, ref.id
   local viewer = owner.isViewer ~= false
   if kind == "quest" then
@@ -3762,7 +3980,7 @@ local function NeedWords(secret, ref, owner, budget)
     local has = Recollect.Facts.Recipes.OwnsSkillLine(id)
     return name, has == true and "you have it" or has == false and "you don't have it" or nil, has
   elseif kind == "npc" then
-    return NpcWords(id), nil, nil
+    return Secret.NpcWords(id), nil, nil
   end
   return nil, nil, nil
 end
@@ -3773,13 +3991,13 @@ end
 -- never blocking. Each { text, color, need or hint, any (one of several is
 -- enough: needsAny), step (a flag that is that step's, for the Secret tab to
 -- word), met, links (the names heard while it was worded) }
-local function StepExtras(step, owner, secret)
+function Secret.StepExtras(step, owner, secret)
   local out = {}
   local budget = Recollect.Facts.QuestInfo.FrameBudget()
   local V, colors = Verdict(), Colors()
   local function Add(ref, hint)
     local line = Build(function()
-      local name, state, met, label = NeedWords(secret, ref, owner, budget)
+      local name, state, met, label = Secret.NeedWords(secret, ref, owner, budget)
       if label then
         return { step = label, text = hint and ("Hint: if it doesn't work yet, do step %s first"):format(label)
           or ("After step " .. label) }
@@ -3881,28 +4099,6 @@ function UsedFor.SecretSuggest(secret, steps)
   return nil
 end
 
--- "Phoenix Wishwing, pet" and "not collected": the first reward still
--- missing (else the first), its kind, whether you have it and that state's
--- color; nil while no reward reads
-function UsedFor.SecretRewardTitle(things)
-  local pick
-  for _, thing in ipairs(things or {}) do
-    if thing.state == "missing" then pick = thing break end
-  end
-  pick = pick or (things and things[1])
-  if not pick then return nil end
-  local name = Recollect.Facts.Buys.Name(pick) or "Its reward"
-  local kind = (Recollect.Facts.Secrets.KIND_WORDS[pick.what] or ""):gsub("^an? ", "")
-  local V, colors = Verdict(), Colors()
-  local state, color = nil, U.Colors.LABEL_GRAY
-  if pick.state == "missing" then
-    state, color = "not collected", colors[V.NEEDED]
-  elseif pick.state == "have" then
-    state, color = "collected", colors[V.DONE]
-  end
-  return kind ~= "" and ("%s, %s"):format(name, kind) or name, state, color
-end
-
 -- SecretSteps(secret, owner, itemID): the secret's steps for display, each
 -- { step, label, depth, text, links (the names its words use, heard as they
 -- were worded: UI.SecretModel makes them links), state (Facts.Secrets'
@@ -3926,10 +4122,10 @@ function UsedFor.SecretSteps(secret, owner, itemID)
     local state = entry.state
     if state == "todo" and entry.held and entry.held > 0 and entry.need and entry.held < entry.need then state = "progress" end
     local key = (state == "unread" and entry.why == "unreadable") and "unreadable" or state
-    local def = SECRET_STATES[key] or SECRET_STATES.unread
+    local def = Secret.SECRET_STATES[key] or Secret.SECRET_STATES.unread
     local words = def.word
     if key == "character" then words = words:format(owner.name or "the character it's for") end
-    local freq = FREQ_WORDS[step.freq]
+    local freq = Secret.FREQ_WORDS[step.freq]
     if freq and (state == "done" or state == "todo") then words = freq[state] end
     if entry.by then words = ("%s (step %s is done)"):format(words, entry.by) end
     if state == "done" then done = done + 1 end
@@ -3943,11 +4139,11 @@ function UsedFor.SecretSteps(secret, owner, itemID)
     local action = Build(function() return { text = UsedFor.SecretStepText(secret, step, itemID) } end)
     out[#out + 1] = { step = step, label = step.label, depth = step.up and 1 or 0, text = action.text, links = action.links,
       state = state, stateText = words,
-      color = SecretStateColor(state), mark = def.mark, tier = freq and TIER_INFO or def.tier, filterState = def.filter,
+      color = Secret.SecretStateColor(state), mark = def.mark, tier = freq and TIER_INFO or def.tier, filterState = def.filter,
       have = entry.held and entry.need and ("%d / %d"):format(entry.held, entry.need) or nil,
       held = entry.held, need = entry.need, reports = reports,
-      place = StepPlace(step, itemID), own = role ~= nil, role = role, roleKind = roleKind,
-      roleText = role and UsedFor.SECRET_ROLE_WORDS[role], roleWords = roleWords, extras = StepExtras(step, owner, secret) }
+      place = Secret.StepPlace(step, itemID), own = role ~= nil, role = role, roleKind = roleKind,
+      roleText = role and UsedFor.SECRET_ROLE_WORDS[role], roleWords = roleWords, extras = Secret.StepExtras(step, owner, secret) }
   end
   local things = Secrets.Rewards(secret, owner)
   local name = Secrets.Name(secret, owner) or (things[1] and Recollect.Facts.Buys.Name(things[1])) or nil
@@ -4088,10 +4284,10 @@ UsedFor.parts = {
   STATE_WORDS = STATE_WORDS,
   WHAT_LABEL = WHAT_LABEL, Currency = Currency, GrantedFaction = GrantedFaction, FactionName = FactionName,
   SourceSellers = SourceSellers, Owned = Owned, SkillLineName = SkillLineName, QUEST_KIND = QUEST_KIND,
-  CLASS_ARMOR = CLASS_ARMOR,
+  CLASS_ARMOR = Token.CLASS_ARMOR,
   MAX_FOLLOW = MAX_FOLLOW,
   Renown = Renown, MonthWords = MonthWords, TradingPostText = TradingPostText, BLACK_MARKET_TEXT = BLACK_MARKET_TEXT,
-  STORE_PROMOTION_TEXT = STORE_PROMOTION_TEXT,
+  STORE_PROMOTION_TEXT = STORE_PROMOTION_TEXT, ACTIVITY_TEXT = UsedFor.ACTIVITY_TEXT,
   TIER_OPEN = TIER_OPEN, TIER_INFO = TIER_INFO, TIER_CLOSED = TIER_CLOSED,
   SpellName = function(spellID)
     local ok, name = Try(seams.SpellName, spellID)

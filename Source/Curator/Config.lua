@@ -38,8 +38,11 @@ Curator.OnConfigChanged = function(name, old, new)
   if name == "curator_enabled" and new == true and NoInfo then NoInfo.OptedIn() end
   -- turned off: the opt-out dialog (delete findings, how to leave), after
   -- the settings window has finished applying
-  if name == "curator_enabled" and old == true and new == false and Curator.OptOutDialog then
-    C_Timer.After(0, Curator.OptOutDialog.Show)
+  if name == "curator_enabled" and old == true and new == false then
+    -- a collection still going or between blocks stops now, so the author isn't
+    -- left waiting and no later K marks findings the store no longer holds
+    if Curator.Sharing then pcall(Curator.Sharing.Cancel) end
+    if Curator.OptOutDialog then C_Timer.After(0, Curator.OptOutDialog.Show) end
   end
   Curator.Host.NotifyConfigChanged(name)
 end
@@ -94,6 +97,11 @@ Curator.Const = {
     -- a vendor window
     [33238] = true,
     [33239] = true,
+    -- a mount's passenger vendor: it sells exactly 32641's goods (Task #526)
+    [32639] = true,
+    -- a vendor seen with a mount vendor's goods at five places on four maps
+    -- (Task #526)
+    [271456] = true,
   },
   -- The mounts that carry vendors (spell IDs from AllTheThings' MountDB):
   -- while the player rides one, the vendor and NPC position recorders skip

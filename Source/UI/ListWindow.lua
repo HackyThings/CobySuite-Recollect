@@ -45,8 +45,8 @@ local TAB_MIN_WIDTH = 48     -- a tab is never squeezed narrower than this
 local INTRO_TEXT = "Every item you hold: what it's for, and whether you still need it."
 local FOOTER_TEXT = "Outdated: the facts say it has been replaced. Lower level: gear below what you wear, not "
   .. "shown to be from an earlier season. Junk: the game's label for gray items with a vendor price. Purpose done: "
-  .. "every use Recollect checks is finished. Can't tell: not confirmed yet. Not checked yet: reputation tokens, and "
-  .. "hidden uses (secrets) Recollect doesn't list yet."
+  .. "every use Recollect checks is finished. Can't tell: not confirmed yet. Not checked yet: whether a recipe uses it "
+  .. "and whether a quest needs it, where no check could tell; reputation tokens."
 UI.ListTexts = { intro = INTRO_TEXT, footer = FOOTER_TEXT }   -- read by the suites
 
 local window, header, scrollBox, funnel
@@ -116,6 +116,13 @@ for _, key in ipairs(CATEGORY_ORDER) do
 end
 
 UI.ListFilterDefs = FILTER_DEFS   -- read by the suites
+
+-- The search box's text as the match term: lowercased, the spaces at both ends
+-- dropped, so a search of only spaces is no search (the shared box passes the
+-- text as typed)
+function UI.ListSearchTerm(text)
+  return ((text or ""):lower():gsub("^%s+", ""):gsub("%s+$", ""))
+end
 
 -- Does a row pass the search text and the filters? (a group with nothing
 -- checked lets everything through; a place is the row's kind, on any
@@ -429,7 +436,7 @@ local function BuildToolbar()
     point = { "RIGHT", window.Refresh, "LEFT", -10, 0 },
     placeholder = "Search items, uses, reasons",
     onSearch = function(text)
-      searchText = (text or ""):lower()
+      searchText = UI.ListSearchTerm(text)
       UI.RefreshList()
     end,
   })

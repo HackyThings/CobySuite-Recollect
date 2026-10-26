@@ -4,6 +4,39 @@ All notable changes to Recollect are documented here. Format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-10-25
+
+### Added
+
+- **Group Finder, Timewalking, Party Sync and Trial of Style rewards say where they come from:** the random dungeon satchels are a reward for completing a random dungeon or raid through the Group Finder, the Timewalking satchels for a random Timewalking dungeon, the Salvaged Cache of Goods for quests done in Party Sync, and the Trial of Style Token and prize boxes for taking part in the Trial of Style. About 300 items found in those satchels and that cache, or bought with the token, now trace back to where you earn them.
+- **Torghast memories, patron crafting order rewards and covenant renown rewards say where they come from:** each Runecarver memory that drops in Torghast names its wing and the lowest layer it drops on, the knowledge flickers and payouts from patrons' crafting orders say they come from those orders, and the Shadowlands covenants' renown rewards name the covenant and the Renown level ("at Renown level 48"), listed by covenant and then by level, with your own renown while it's your active covenant.
+- **Garrison work order rewards say where they come from:** the Gladiator's Sanctum's work order rewards say they come from a work order placed with Broken Bones, and Broken Bones lists what its work orders give.
+- **About 25 more items say where they come from in a short description:** the bags and goods the Legion shoulder enchantments find on corpses, the Monk order hall's daily brews, Sunsong Ranch's crops and blossom trees, Sho's Chirping Package, the Bounty of the Harvest that arrives by mail, a covenant trainee's find, and the Scavenger of the Sands finds. The rest of the Pandaria Grand Commendations, and the Ember Court's Party Herald hat, now say which faction's reputation they raise.
+
+### Changed
+
+- **Your other addons** (`/rec addons`) now lists Coby's Coinrot, sorted A to Z, with new pictures of each addon.
+- **About 6,000 more items say where they come from, what they're for or what they cost,** from curators and research. Among them: the Dragon Isles strongboxes, caches and renown supply packs and what they hold, the Big Dig relics and the tomes that hold them, the Algari profession satchels, Undermine's food vendors, about 50 Dragonflight quest items with their quests and drops, the August Celestials quartermasters' goods, Warlords, Dragonflight, Korthian and Zereth Mortis armor tokens and the piece each class gets, the Remix: Pandaria ensembles and arsenals with their prices, Trial of Style tokens, prize boxes and purchases, Fortune Cards, the Darkmoon Faire's token sacks and ride tickets, battleground and PvP payout crates, retired satchels, strongboxes and crates and what they used to give, the Ascendant Venomstone from every boss of its raid, the Labyrinth of Kindo'jan's finds and chests, the housing neighborhoods' Hallow's End dailies and candy, Legion Gladiator gear and fishing catches, many old quest items and the quests that use them, and more vendors' goods and prices (Voidlight Marl decor and renown gear in Harandar and Silvermoon among them). Decor that needs an achievement shows it on every vendor that sells it.
+- **Fewer items claim a source they don't have:** about 100 quest items no longer claim to be a quest's reward when the quest has you collect them, an item a vendor sells today no longer also lists that vendor as no longer selling it, and items a Delve or a world drop already gives no longer list one Labyrinth chest each.
+- **About 30 items that were never put in the game** (old crafted gear whose recipe was never added, and a few other leftovers in the game files) now say they can't be obtained instead of naming a recipe or source.
+- **Waypoints set the game's map pin and TomTom's arrow together:** pressing the waypoint key or a map button in the details window again moves TomTom's arrow to the new place. If the arrow isn't showing yet, the chat line says it shows once you're on that continent and out of any instance.
+- **Curator collections: one collection reads as one,** however many parts it takes to send. You get one chat line when it starts, saying how many findings it sends, and one "Curator findings sent: the author has them. Thank you." at the end, the curator window and dashboard show one progress bar for the whole collection, and "Ask me before each collection" asks once per collection, not once per part.
+
+### Fixed
+
+- **Older potions, food and flasks no longer read Replaced when their tooltip couldn't be read:** they read Can't tell yet until the tooltip and its Use line load. A banked item whose tooltip wasn't saved now reads its link's tooltip instead.
+- **What using it takes no longer lists combines or secret steps that are gone from the game** or are for another faction, class or race.
+- **The details window's Summary no longer says Recollect knows no use for an item** right above "Used in 21 of your recipes", and the Crafting tile now shows the same count as its title and tab.
+- **The details window's header names the item you just opened:** its kind line could still show the previous item's.
+- **The achievement button in the details window, clicked in combat,** now says the achievement window can't open until combat ends, instead of saying it didn't open.
+- **Curator findings count as sent only once the author has them:** if you or the author go offline, log out or reload partway through a collection, or you cancel it, nothing is marked sent and the whole collection goes again next time. Turning curator mode off, or deleting your findings, now stops a collection still being sent, and cancelling between parts tells the author.
+- **Several smaller bug fixes:** the Buys tab and its "shown" count list each thing once (the Trial of Style Token reads Buys (93), not 102); a search of only spaces no longer filters a list, and spaces around a word are ignored; ticking a kind in the details window's filter no longer hides kinds that had no box (they are under Other kinds); a recipe in your bags reads Can't tell yet while its spell loads; a key whose treasures were only partly read never says you looted them; a season item whose collection can't be read, or a quest starter whose conditions can't be read, says Can't tell yet; and the reagent check no longer says a character has no crafting profession in the seconds after login.
+- **Many smaller wording improvements:** the Recollect Audit's footer names what isn't checked yet, a waypoint with nowhere to go says "no place known", the waypoint key's chat line matches the details window's, a chain's price names what it costs, guide notes name items in words instead of item numbers, and several item descriptions say what an item is for.
+
+### Removed
+
+- Recollect no longer has a page under the game's Options > AddOns. Open its settings with `/rec settings` or a right-click on the minimap button.
+
 ## [1.0.5] - 2026-10-18
 
 ### Added
@@ -191,7 +224,8 @@ The first release of Recollect: what every item in your bags, bank and warband b
 
 - **Settings, a guide and a changelog.** `/rec settings` (also a right-click on the minimap button or Options > AddOns), `/rec guide`, which opens by itself on your first login, and `/rec changelog`.
 
-[Unreleased]: https://github.com/HackyThings/CobySuite-Recollect/compare/v1.0.5...HEAD
+[Unreleased]: https://github.com/HackyThings/CobySuite-Recollect/compare/v1.0.6...HEAD
+[1.0.6]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.6
 [1.0.5]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.5
 [1.0.4]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.4
 [1.0.3]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.3

@@ -2,7 +2,7 @@
 -- Facts.Relations: what the game's data says an item is for
 --
 -- Reads Data/Relations.lua (built by /recollect-data from the Lab's big dump
--- and AllTheThings' database; IDs only). Each bucket (item ID // BUCKET) is
+-- and AllTheThings' database; IDs only). Each bucket (item ID // 1024) is
 -- one string of records: byte 30, the item ID, byte 31, its codes joined by
 -- ";". A code is a letter and numbers:
 --   o<quest>x<n>       an objective of <quest> names this item (n needed)
@@ -174,12 +174,37 @@
 -- Since data format 12:
 --   L<n>               completing a Delve can give it (AllTheThings files it under
 --                      its Delve Completion header; n is always 0, reserved)
+-- Since data format 23 (Task #493), the same letter's other activities
+-- (activityReward, id the activity, Relations.ACTIVITY_KINDS; any other body
+-- reads as nothing):
+--   L1                 completing a dungeon or raid through the Group Finder
+--                      (AllTheThings' Group Finder category, by expansion: the
+--                      random dungeon satchels)
+--   L2                 completing a random Timewalking dungeon
+--   L3                 quests done in Party Sync
+--   L4                 taking part in the Trial of Style
+--   L5.<wing>.<layer>  (Task #517) a Runecarver's memory that drops in Torghast:
+--                      achievement the one naming the wing (Skoldus Hall's
+--                      14463; 0 none, read as nil), layer the lowest layer it
+--                      drops on (0 not known, nil)
+--   L6                 (Task #517) filling a patron's crafting order
+--   Nc<covenant>.<level>  (Task #517, N's covenant form) a renown reward of a
+--                      Shadowlands covenant (covenant and id the game's
+--                      Enum.CovenantType, Relations.COVENANTS), at that level.
+--                      A reader of Task #493 returns nothing for these three,
+--                      so the format stays 23
+--   L7.<npc>.<item>    (Task #521) a reward of a garrison building's work
+--                      orders: npc the NPC that takes the orders, item the
+--                      order's input item (the Gladiator's Sanctum's 86639
+--                      and Broken Bones 118043). A reader of Task #517 returns
+--                      nothing for it, so the format stays 23
 -- Since data format 13:
 --   R<kind>            the in-game shop or a promotion (storePromotion: 1 the
 --                      in-game shop, 2 a promotion, 3 a Trading Card Game loot
 --                      card, 4 a Recruit-A-Friend reward; any other body reads
 --                      as nothing)
--- F, Y, H, G, S, P, L, R, J, B, T, q, C, E, Z and h are number-only, like D (no "x<n>").
+-- F, Y, H, S, P, J, B, T, q, C, E, Z and h are number-only, like D (no "x<n>"); R
+-- is one digit, and G and L also take the longer forms above.
 -- Any code may end in "|" and flags, the route's conditions (flags):
 --   x unavailable (no longer available), f0 / f1 faction (Horde / Alliance
 --   only, as PvPFaction), c<id.id> classes (class IDs), h event (only
@@ -201,14 +226,15 @@
 -- exactly as one with none.
 -- For(itemID) returns { { kind, id, criteria, count, level, thing, vendors,
 -- plus, costs, costText, unlisted, mapID, seller, unresolved, parts, price,
--- flags, shows } }, uses first (objective, questItem, starts, opens, usedAt,
+-- flags, shows, event, system, made, npc, covenant, achievement, layer,
+-- input } }, uses first (objective, questItem, starts, opens, usedAt,
 -- criterion, linked, buysDecor, buys, partOf, makes, reagentOf, currency,
 -- recipeFor, teaches, holds, gives, givesByClass, customizes, reputation, lure), then where it comes from
 -- (Relations.SOURCE: madeFrom, craftedBy, archaeology, taughtBy, reward, choice, duringQuest, achievementReward,
 -- soldBy, boughtWith, ensembleLook,
 -- renownReward, blackMarket, tradingPost, openedFrom, givenBy, seasonDrop, dropsFrom,
 -- skinnedFrom, journalDrop, foundIn, zoneDrop, fishedIn, gatheredBy,
--- delveReward, zoneReward, eventReward, missionReward, newCharacter, storePromotion; ORDER lists every kind, since
+-- delveReward, activityReward, zoneReward, eventReward, missionReward, newCharacter, storePromotion; ORDER lists every kind, since
 -- the sort compares by it), parsed
 -- when first asked for and kept while recently used (Keep: two generations,
 -- the newer one rotated out once it would pass CACHE_RELATIONS relations, so
@@ -249,7 +275,6 @@
 local Relations = {}
 Recollect.Facts.Relations = Relations
 
-local BUCKET = 1024
 local KIND = {
   o = "objective", w = "reward", k = "choice", a = "criterion", m = "makes", f = "madeFrom",
   p = "recipeFor", t = "taughtBy", ["$"] = "currency", d = "buysDecor", g = "reagentOf",
@@ -289,14 +314,16 @@ local ORDER = { objective = 1, questItem = 2, starts = 3, opens = 4, usedAt = 5,
   -- data format 20 (Task #403): a mission's reward, after an event's (KIND_RANK M 36.65)
   missionReward = 36.65,
   -- data format 21 (Task #405): an ensemble's look, after what buys it (KIND_RANK h 23.6)
-  ensembleLook = 23.6 }
+  ensembleLook = 23.6,
+  -- data format 23 (Task #493): the other activities of the L code, after a Delve (the same letter: L0 first)
+  activityReward = 36.2 }
 
 -- Kinds that say where an item comes from, not what it is for
 Relations.SOURCE = { madeFrom = true, taughtBy = true, reward = true, choice = true, soldBy = true, dropsFrom = true,
   foundIn = true, zoneDrop = true, craftedBy = true, achievementReward = true, journalDrop = true, renownReward = true,
   blackMarket = true, tradingPost = true, fishedIn = true, openedFrom = true, gatheredBy = true, skinnedFrom = true,
-  seasonDrop = true, delveReward = true, storePromotion = true, givenBy = true, duringQuest = true,
-  boughtWith = true, zoneReward = true, archaeology = true, newCharacter = true, eventReward = true,
+  seasonDrop = true, delveReward = true, activityReward = true, storePromotion = true, givenBy = true,
+  duringQuest = true, boughtWith = true, zoneReward = true, archaeology = true, newCharacter = true, eventReward = true,
   missionReward = true, ensembleLook = true }
 
 -- Data format 22's G codes on a creature or a zone: the Pick Pocket spell (a Rogue's; AllTheThings' own header ID)
@@ -306,14 +333,25 @@ Relations.PICK_POCKET = 921
 Relations.EVENT_NAMED_BY = { q = "quest", a = "achievement", c = "currency" }
 
 -- Kinds whose body is a number alone (no "x<n>")
+-- (gatheredBy and storePromotion read their own forms first, in ParseBody)
 local NUMBER_ONLY = { journalDrop = true, blackMarket = true, tradingPost = true, fishedIn = true, openedFrom = true,
-  holds = true, gatheredBy = true, skinnedFrom = true, seasonDrop = true, delveReward = true, storePromotion = true,
+  holds = true, skinnedFrom = true, seasonDrop = true,
   givenBy = true, customizes = true, lure = true, duringQuest = true, givesByClass = true, zoneReward = true,
   newCharacter = true, ensembleLook = true }
 
 -- Data format 13's R code: the store or promotion kinds (1 the in-game shop, 2 a promotion, 3 a Trading
 -- Card Game loot card, 4 a Recruit-A-Friend reward); any other body is not read
 Relations.STORE_KINDS = { [1] = "shop", [2] = "promotion", [3] = "tcg", [4] = "recruit" }
+
+-- Data format 23's L codes past L0 (a Delve): the activity whose completion gives the item (1 a dungeon or raid
+-- through the Group Finder, 2 a random Timewalking dungeon, 3 quests done in Party Sync, 4 the Trial of Style)
+-- (Task #517: 5 a Torghast memory, read only in its L5.<wing>.<layer> form; 6 a patron's crafting order; Task #521:
+-- 7 a garrison work order, read only in its L7.<npc>.<item> form)
+Relations.ACTIVITY_KINDS = { [1] = "groupFinder", [2] = "timewalking", [3] = "partySync", [4] = "trialOfStyle",
+  [5] = "torghast", [6] = "patronOrder", [7] = "workOrder" }
+
+-- The N code's covenant form (Task #517): the game's Enum.CovenantType of each Shadowlands covenant
+Relations.COVENANTS = { [1] = "kyrian", [2] = "venthyr", [3] = "nightFae", [4] = "necrolord" }
 
 -- "xf0c8.13h": the route's conditions, or nil for none. One table per
 -- distinct text, shared by every relation that carries it (read-only):
@@ -341,6 +379,8 @@ local function Flags(text)
   flagsOf[text] = flags
   return flags
 end
+-- Facts.Secrets reads a secret's route flags the same way
+Relations.Flags = Flags
 
 -- The display-only conditions (P, E, N, Q, A, M) of a flags text, one shared table
 -- per distinct text (read-only), or nil for none; and the text without them,
@@ -541,14 +581,7 @@ end
 
 -- The record for key in a bucketed table (B by item, Q by quest, and the
 -- other bucketed tables), or nil
-local function Record(tbl, key)
-  local bucket = tbl and tbl[math.floor(key / BUCKET)]
-  if type(bucket) ~= "string" then return nil end
-  local _, stop = bucket:find("\30" .. key .. "\31", 1, true)
-  if not stop then return nil end
-  local finish = bucket:find("\30", stop + 1, true)
-  return bucket:sub(stop + 1, (finish or 0) - 1)
-end
+local Record = Recollect.Utilities.BucketRecord
 
 -- The codes string for an item, or nil
 function Relations.Codes(itemID)
@@ -613,6 +646,12 @@ local function ParseBody(kind, body, itemID)
     if n then return { kind = kind, count = tonumber(n), unresolved = true } end
   end
   if kind == "renownReward" then
+    -- Nc<covenant>.<level> (Task #517): a Shadowlands covenant's renown (id and covenant the covenant)
+    local covenant, at = body:match("^c(%d)%.(%d+)$")
+    covenant = covenant and tonumber(covenant)
+    if covenant and Relations.COVENANTS[covenant] then
+      return { kind = kind, id = covenant, covenant = covenant, level = tonumber(at) }
+    end
     local faction, level = body:match("^(%d+)%.(%d+)$")
     if not faction then return nil end
     return { kind = kind, id = tonumber(faction), level = tonumber(level) }
@@ -661,6 +700,27 @@ local function ParseBody(kind, body, itemID)
     local relation = { kind = kind, id = spell }
     if mark == "@" then relation.npc = target else relation.mapID = target end
     return relation
+  end
+  if kind == "delveReward" then
+    -- L0 a Delve; since data format 23, L1 to L4 and L6 the other activities (activityReward), and L5.<wing>.<layer>
+    -- a Torghast memory (Task #517: achievement the wing's, nil for none; layer the lowest, nil when not known)
+    local wing, layer = body:match("^5%.(%d+)%.(%d+)$")
+    if wing then
+      wing, layer = tonumber(wing), tonumber(layer)
+      return { kind = "activityReward", id = 5, achievement = wing > 0 and wing or nil, layer = layer > 0 and layer or nil }
+    end
+    -- L7.<npc>.<item> a garrison work order's reward (Task #521: npc the NPC taking the order, input the order's item)
+    local npc, input = body:match("^7%.(%d+)%.(%d+)$")
+    if npc then
+      npc, input = tonumber(npc), tonumber(input)
+      if npc < 1 or input < 1 then return nil end
+      return { kind = "activityReward", id = 7, npc = npc, input = input }
+    end
+    local only = body:match("^(%d)$")
+    only = only and tonumber(only)
+    if only == 0 then return { kind = kind, id = 0 } end
+    if only == 5 or only == 7 then return nil end   -- a Torghast memory and a work order only in their long forms
+    return only and Relations.ACTIVITY_KINDS[only] and { kind = "activityReward", id = only } or nil
   end
   if kind == "storePromotion" then
     local only = body:match("^([1-9])$")

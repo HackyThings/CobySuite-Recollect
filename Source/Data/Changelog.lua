@@ -14,6 +14,29 @@
 -------------------------------------------------------------------------------
 Recollect.Data.Changelog = {
   {
+    version = "1.0.6",
+    title = "Where 6,000 more items come from",
+    date = "2026-10-25",
+    new = {
+      "Sources: Group Finder, Timewalking, Party Sync, Trial of Style",
+      "Sources: Torghast, patron orders, renown, garrison work orders",
+    },
+    changed = {
+      "About 6,000 more items say where they come from or cost",
+      "Waypoints: the game's map pin and TomTom's arrow together",
+      "Your addons: {/rec addons} lists Coby's Coinrot, A to Z, new pictures",
+      "Curator: one collection reads as one, with one thank-you",
+      "Settings: open them with {/rec settings} (no Options > AddOns page)",
+    },
+    fixed = {
+      "Fewer items claim a source they don't have",
+      "Older potions and food: Can't tell yet, not Replaced, until read",
+      "Summary: no longer says no use above your recipes' uses",
+      "Curator findings count as sent only once the author has them",
+      "Several smaller bug and wording fixes",
+    },
+  },
+  {
     version = "1.0.5",
     title = "104 secrets, and a clearer details window",
     date = "2026-10-18",

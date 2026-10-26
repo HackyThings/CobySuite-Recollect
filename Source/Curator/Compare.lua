@@ -27,7 +27,9 @@
 --   op:<object>               where the player stood looting an object alone,
 --                             "<map>:<x>,<y>": approximate, so it confirms a
 --                             near place or adds one for an object the data
---                             names with none, never a conflict (Task #423)
+--                             names with none, or one whose loot the same
+--                             window recorded as new (Task #500), never a
+--                             conflict (Task #423)
 -- Stamps: "v:<npc>" (positions in the shipped vendor index), "m:<input>"
 -- (positions among the item's shipped combines), "p:<npc>", "op:<object>".
 -- Every item a vendor lists is also handed to the items-with-no-information
@@ -599,9 +601,11 @@ end
 -- POSITION_TOLERANCE) it confirms ("op:<object>" stamp); a shipped place
 -- elsewhere, or far, records nothing, since it never contradicts a place the
 -- data has; with no shipped place, an object the data names (Host.Unplaced,
--- its unplaced-object index) is an addition "op:<object>" = "<map>:<x>,<y>",
--- which the pipeline clusters by object and map (Task #423)
-function Compare.ObjectPosition(object, mapID, x, y, ctx)
+-- its unplaced-object index), or an object no code names whose loot this
+-- window recorded as new (found, ObjectLootAdded; Task #500), is an addition
+-- "op:<object>" = "<map>:<x>,<y>", which the pipeline clusters by object and
+-- map (Task #423)
+function Compare.ObjectPosition(object, mapID, x, y, ctx, found)
   if not (object and mapID and x and y) then return end
   local fact = "op:" .. object
   local place = Host.ObjectPlace(object)
@@ -609,7 +613,23 @@ function Compare.ObjectPosition(object, mapID, x, y, ctx)
     if place.mapID == mapID and Near(place, x, y) then Curator.Store.Confirm(fact, { 1 }, 1, ctx) end
     return
   end
-  if Host.Unplaced("object", object) then
+  if Host.Unplaced("object", object) or found then
     Curator.Store.Record("addition", fact, ("%d:%.2f,%.2f"):format(mapID, Round(x), Round(y)), nil, ctx)
   end
+end
+
+-- ObjectLootAdded(object, items): whether the loot comparison of a window
+-- holding items ({ [itemID] = true }) from the object recorded one of them
+-- as new, an addition "ob:<object>:i:<item>" this game build holds that is
+-- neither quiet nor already reported (what Store.Record would add to). A
+-- finding of an object's loot gives the object's place with it (Task #500)
+function Compare.ObjectLootAdded(object, items)
+  for itemID in pairs(items) do
+    local fact = "ob:" .. object .. ":i:" .. itemID
+    local record = Curator.Store.Find(fact, "1")
+    if record and record.kind == "addition" and not Curator.Store.Quiet(fact, "1") and not Curator.Store.Reported(fact, "1") then
+      return true
+    end
+  end
+  return false
 end

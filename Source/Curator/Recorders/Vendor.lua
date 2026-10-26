@@ -195,23 +195,37 @@ end
 local timer = CobySuite_Recollect.Utilities.Debounce(SETTLE, function() Vendor.Read() end)
 local open = false
 
+local frame = CreateFrame("Frame")
+Vendor.frame = frame   -- its events, for a development timing probe (Task #294)
+
+-- GET_ITEM_INFO_RECEIVED fires for every item the client loads anywhere, so it
+-- is heard only while a merchant is open
+local ITEM_INFO = "GET_ITEM_INFO_RECEIVED"
+
 local handlers = {
   MERCHANT_SHOW = function()
     open, staged = true, nil
+    pcall(frame.RegisterEvent, frame, ITEM_INFO)
     timer:Call()
   end,
   MERCHANT_UPDATE = function() if open then timer:Call() end end,
-  GET_ITEM_INFO_RECEIVED = function() if open then timer:Call() end end,
+  [ITEM_INFO] = function()
+    if not open then return end
+    -- a finished read that found everything has nothing more to wait for
+    if not pending and staged and staged.costsLoaded and not staged.unread then return end
+    timer:Call()
+  end,
   MERCHANT_CLOSED = function()
     open = false
+    pcall(frame.UnregisterEvent, frame, ITEM_INFO)
     timer:Cancel()
     Vendor.OnClosed()
   end,
 }
 
-local frame = CreateFrame("Frame")
-Vendor.frame = frame   -- its events, for a development timing probe (Task #294)
-for event in pairs(handlers) do pcall(frame.RegisterEvent, frame, event) end
+for event in pairs(handlers) do
+  if event ~= ITEM_INFO then pcall(frame.RegisterEvent, frame, event) end
+end
 frame:SetScript("OnEvent", function(_, event)
   if Curator.Main.IsScripted() then return end
   local ok, err = pcall(handlers[event])

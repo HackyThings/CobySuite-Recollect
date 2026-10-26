@@ -481,8 +481,7 @@ function TooltipUI.HeldText(itemID)
   return ("You have %s"):format(Recollect.Utilities.Count(held.total)), table.concat(parts, "; ")
 end
 
--- The journal's own words for where a mount or pet comes from, as COMES
--- FROM lines ("Mount Journal: Drop: X; Zone: Y"); nothing when it has none
+-- The most characters of a journal's source text a line shows
 local JOURNAL_CHARS = 200
 
 -- The journal's whole source text, cleaned (colors, links and textures out,
@@ -493,6 +492,8 @@ function TooltipUI.JournalText(kind, id)
   return Recollect.Facts.LiveSources.Clean(text)
 end
 
+-- The journal's own words for where a mount or pet comes from, as COMES
+-- FROM lines ("Mount Journal: Drop: X; Zone: Y"); nothing when it has none
 function TooltipUI.JournalLines(kind, id)
   local text = TooltipUI.JournalText(kind, id)
   if not text then return {} end
@@ -730,6 +731,16 @@ function TooltipUI.Rebuild(model, opts)
     buySummary = buySummary, source = source })
 end
 
+-- The items whose model failed to build this session: one warning each, since
+-- a hovered item is redrawn about 5 times a second and would flood the log
+local modelFailed = {}
+local function WarnModelFailed(entry, err)
+  local key = tostring(entry.guid)
+  if modelFailed[key] then return end
+  modelFailed[key] = true
+  Recollect.Debug.Warn("UI", "Audit panel model failed: %s", tostring(err))
+end
+
 local function ModelFor(entry)
   local now = seams.Now()
   if built and built.tooltip == entry.tooltip and built.guid == entry.guid and built.source == entry.source
@@ -766,7 +777,7 @@ local function Refresh()
     if ok and model then
       current.model = model
     elseif not ok then
-      Recollect.Debug.Warn("UI", "Audit panel model failed: %s", tostring(model))
+      WarnModelFailed(current, model)
     end
   end
   if not current.model then
@@ -812,7 +823,10 @@ local function Section(tooltip, data, kind)
     return
   end
   -- Built now only when the panel would show; else on the key press (Refresh)
-  if seams.KeyDown(Key()) then current.model = ModelFor(current) end
+  if seams.KeyDown(Key()) then
+    local ok, model = pcall(ModelFor, current)
+    if ok then current.model = model else WarnModelFailed(current, model) end
+  end
   local hint = TooltipUI.HintText(Key())
   if hint then
     local gray = U.Colors.LABEL_GRAY
@@ -856,6 +870,8 @@ function listener:ReceiveEvent()
   if ok and model then
     current.model = model
     SafeRefresh()
+  elseif not ok then
+    Recollect.Debug.Log("UI", "Audit panel rebuild after new data failed: %s", tostring(model))
   end
 end
 Recollect.EventBus:Register(listener, { Recollect.Events.InventoryChanged })

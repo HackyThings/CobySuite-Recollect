@@ -224,7 +224,6 @@ Panel.SPLIT = L   -- (the reader's padding, Task #417's name)
 -- The game's own glyphs (in the 12.1.0 UI source; Task #430's atlas contract)
 local ATLAS = { back = "common-icon-backarrow", forward = "common-icon-forwardarrow", warn = "transmog-icon-warning-small",
   pin = "Waypoint-MapPin-Untracked", refresh = "Interface\\Buttons\\UI-RefreshButton" }
-Panel.ATLAS = ATLAS
 
 local FONTS = { body = U.Fonts.BODY, data = U.Fonts.DATA }
 
@@ -288,7 +287,6 @@ end
 -- Controls: flat text actions, icon buttons, a disclosure chevron, the checkbox
 -------------------------------------------------------------------------------
 local Kit = {}
-Panel.Kit = Kit
 
 -- Text(parent, words, onClick, color, font): a flat text action (Previous,
 -- Next, More, a disclosure, a link), sized to its words; :SetLabel(words),
@@ -577,7 +575,6 @@ local function Width(f)
   if w < 300 then w = 900 end
   return math.floor(w)
 end
-Panel.Width = Width
 
 -- The explorer's width for the panel's: a share of it, held between its least and most
 local function ExplorerWidth(width)
@@ -585,7 +582,6 @@ local function ExplorerWidth(width)
   local w = math.floor(content * L.EXP_SHARE / 4 + 0.5) * 4
   return math.max(L.EXP_MIN, math.min(L.EXP_MAX, w))
 end
-Panel.ExplorerWidth = ExplorerWidth
 
 -------------------------------------------------------------------------------
 -- The header (Task #430): the secret's name (a menu of the item's secrets
@@ -1708,7 +1704,6 @@ end
 local LEGEND = { { "done", "Done, as the game reads it" }, { "pending", "Not done yet" }, { "progress", "Partly done" },
   { "ready", "Everything it takes is in your bags, bank or warband bank" }, { "untracked", "Not tracked by the game" },
   { "marked", "Marked by you, for your own checklist" }, { "wait", "Still being read" }, { "warn", "Can't be read right now" } }
-Panel.LEGEND = LEGEND
 
 -- The Summary page: completion with honest counts, every reward with its
 -- state, whether it can be done again, who it is for, any-order steps, the marks' legend

@@ -360,15 +360,6 @@ function Host.Sources(itemID, kind, context)
   return out
 end
 
--- An NPC's shipped position (its first place): { mapID, x, y } or nil
-function Host.NpcPosition(npcID)
-  local Vendors = Recollect.Facts and Recollect.Facts.Vendors
-  if not (Vendors and Vendors.Position) then return nil end
-  local ok, position = pcall(Vendors.Position, npcID)
-  if not ok or type(position) ~= "table" then return nil end
-  return { mapID = position.mapID, x = position.x, y = position.y }
-end
-
 -- Every place the shipped data gives an NPC, the first place first, as
 -- { { mapID, x, y } }: an NPC walking a path, with several spawns or in
 -- several cities has more than one (data format 7). Empty when none

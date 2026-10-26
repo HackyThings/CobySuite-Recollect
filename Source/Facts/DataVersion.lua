@@ -62,13 +62,20 @@ Recollect.Facts.DataVersion = DataVersion
 -- 2026-10-14; 21: the source h (an ensemble piece's look comes with its
 -- ensemble), Task #405, 2026-10-14; 22: a G on a creature or a zone's
 -- enemies, G<spell>@<npc> and G<spell>#<map> (pickpocketed, gathered from a
--- creature), Task #447, 2026-10-15).
+-- creature), Task #447, 2026-10-15; 23: the typed L codes L1 to L4, a reward
+-- for completing a Group Finder dungeon, a random Timewalking dungeon, Party
+-- Sync quests or the Trial of Style, Task #493, 2026-10-25: a format 22
+-- reader would take them for a Delve; still 23, since a reader before each
+-- returns nothing for it: L5.<wing>.<layer> a Torghast memory, L6 a patron's
+-- crafting order and Nc<covenant>.<level> a covenant's renown reward, Task
+-- #517, and L7.<npc>.<item> a garrison work order's reward, Task #521, the
+-- same day).
 -- Each adds codes or tables the one before lacks, so an older file still
 -- reads, a missing table as none (a format 6 record of one place or one
 -- giver reads as a list of one; a format 7 file has no currency V)
 DataVersion.SUPPORTED_FORMATS = { [2] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true, [9] = true,
   [10] = true, [11] = true, [12] = true, [13] = true, [14] = true, [15] = true, [16] = true, [17] = true, [18] = true,
-  [19] = true, [20] = true, [21] = true, [22] = true }
+  [19] = true, [20] = true, [21] = true, [22] = true, [23] = true }
 
 local UNSTAMPED = "unstamped"
 local FILES = { "Relations", "Vendors", "Hints" }

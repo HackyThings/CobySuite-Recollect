@@ -43,24 +43,37 @@ function Transmog.EnsembleSet(ctx)
   return nil, not ok
 end
 
--- name -> illusion ID, built once the collection answers (names never change)
-local illusionsByName = nil
+-- name -> illusion ID, kept once every name in the collection reads (names
+-- never change). A map with a name that didn't read is kept for the frame
+-- only: a name missing from it may be that one, so it is "can't be read
+-- yet", never "isn't in the collection" (Task #535)
+local illusionsByName, illusionsPartial = nil, nil
 
 local function IllusionID(name)
-  if not illusionsByName then
-    local client = Recollect.Purposes.client
-    local ok, list = Try(client.GetIllusions)
-    if not ok or type(list) ~= "table" or #list == 0 then return nil, false end
-    local map = {}
-    for _, info in ipairs(list) do
-      if type(info) == "table" and IsPositiveID(info.sourceID) then
-        local okName, illusionName = Try(client.GetIllusionName, info.sourceID)
-        if okName and type(illusionName) == "string" then map[illusionName] = info.sourceID end
-      end
-    end
-    illusionsByName = map
+  if illusionsByName then return illusionsByName[name], true end
+  local client = Recollect.Purposes.client
+  local okNow, now = Try(client.GetTime)
+  local kept = illusionsPartial
+  if kept and okNow and kept.at == now and kept.list == client.GetIllusions and kept.name == client.GetIllusionName then
+    if kept.map[name] then return kept.map[name], true end
+    return nil, false
   end
-  return illusionsByName[name], true
+  local ok, list = Try(client.GetIllusions)
+  if not ok or type(list) ~= "table" or #list == 0 then return nil, false end
+  local map, whole = {}, true
+  for _, info in ipairs(list) do
+    if type(info) == "table" and IsPositiveID(info.sourceID) then
+      local okName, illusionName = Try(client.GetIllusionName, info.sourceID)
+      if okName and type(illusionName) == "string" then map[illusionName] = info.sourceID else whole = false end
+    end
+  end
+  if whole then
+    illusionsByName = map
+  elseif okNow then
+    illusionsPartial = { at = now, list = client.GetIllusions, name = client.GetIllusionName, map = map }
+  end
+  if map[name] then return map[name], true end
+  return nil, whole
 end
 
 -- The shared verdict once collected is read and the tooltip agrees
@@ -115,5 +128,5 @@ R.Register({
 })
 
 Transmog._test = {
-  Reset = function() illusionsByName = nil end,
+  Reset = function() illusionsByName, illusionsPartial = nil, nil end,
 }

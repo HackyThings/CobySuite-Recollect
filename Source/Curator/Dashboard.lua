@@ -191,7 +191,10 @@ end
 -------------------------------------------------------------------------------
 -- Waiting(): { findings (records), stamps, notes (not sent yet), older
 -- (frozen blocks' findings and stamps not acknowledged), total }
+local heldWaiting = nil   -- WithWaiting's one result, while a refresh paints
+
 function Dashboard.Waiting()
+  if heldWaiting then return heldWaiting end
   local db = Curator.Store.DB()
   local pending = Curator.Store.Pending()
   local out = { findings = Count(pending.recs), stamps = Count(pending.confirms), notes = Curator.Notes.Counts().pending,
@@ -202,6 +205,18 @@ function Dashboard.Waiting()
   end
   out.total = out.findings + out.stamps + out.notes + out.older
   return out
+end
+
+-- WithWaiting(fn, ...): runs fn with Waiting() worked out once, however many
+-- parts of a refresh ask (it reads the whole pending store); the result is
+-- never kept past the call
+function Dashboard.WithWaiting(fn, ...)
+  local outer = heldWaiting
+  heldWaiting = nil
+  heldWaiting = Dashboard.Waiting()
+  local ok, err = pcall(fn, ...)
+  heldWaiting = outer
+  if not ok then error(err, 0) end
 end
 
 -------------------------------------------------------------------------------
@@ -550,7 +565,8 @@ end
 local REFUSED = { busy = "another collection was running", nodata = "your database files failed their check",
   empty = "nothing was waiting", declined = "you declined", pack = "it couldn't be packed",
   toolarge = "it was too large to send", large = "what's left was too big for one ordinary collection; the author asks for it again as a larger one",
-  codec = "your game couldn't pack it the way the author asked; the author asks again without it" }
+  codec = "your game couldn't pack it the way the author asked; the author asks again without it",
+  restart = "it was the next part of a collection your game no longer held (after a reload or logout); the author starts it over" }
 
 -- HistoryState(entry): its state in words, and its color
 function Dashboard.HistoryState(entry)
@@ -563,6 +579,8 @@ function Dashboard.HistoryState(entry)
       if status.waitingK then return "Sent, waiting for the author's client", C.INFO_BLUE end
       return ("Sending, %d of %d parts"):format(math.min(status.sent, status.total), status.total), C.STATUS_GOLD
     end
+    -- a block of a pull still going: marked sent once the whole pull is in (Task #519)
+    if Curator.Sharing.InSession(entry.request) then return "Sent; the rest of this collection is on its way", C.INFO_BLUE end
     return "Sending", C.STATUS_GOLD
   elseif state == "acknowledged" then
     return "Sent; waiting for the author to save it", C.INFO_BLUE
@@ -575,6 +593,8 @@ function Dashboard.HistoryState(entry)
   elseif state == "lost" then
     return "Lost on the author's side; sent again later", C.CAUTION_ORANGE
   elseif state == "cancelled" then
+    -- a block of a pull that never finished (Task #519): marked nothing, sent again
+    if entry.why == "expired" then return "Its collection didn't finish; sent again with the next one", C.CAUTION_ORANGE end
     return entry.why == "author" and "Cancelled by the author" or "Cancelled by you", C.CAUTION_ORANGE
   elseif state == "refused" then
     local why = REFUSED[entry.why] or tostring(entry.why or "")
@@ -585,7 +605,7 @@ function Dashboard.HistoryState(entry)
     return "Stopped by a reload or logout; sent again later", C.CAUTION_ORANGE
   elseif state == "expired" then
     if entry.why == "prompt" then return "Not answered in time", C.LABEL_GRAY end
-    return "No word from the author in 30 days; sent again", C.CAUTION_ORANGE
+    return ("No word from the author in %d days; sent again"):format(Curator.Const.AWAITING_DAYS), C.CAUTION_ORANGE
   end
   return tostring(state or "?"), C.LIGHT_GRAY
 end

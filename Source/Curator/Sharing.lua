@@ -18,7 +18,7 @@
 --      its zone, then the codecs it can send (Protocol.Caps, Task #419);
 --      with it off, R stops after the waiting list (Task #299)
 --   Q  a pull: refused with S (busy, off, nodata, empty, declined, pack, large,
---      codec)
+--      codec, restart)
 --      or started: one block of the pending records, stamps and notes (at
 --      most Protocol.OBSERVATIONS, fewer until it packs within BLOCK_RAW
 --      bytes, or LARGE_RAW when Q asks for a large pull; a frozen block or
@@ -49,8 +49,26 @@
 --      beginning (the author's Stop and keep).
 -- A pull carries the curator's notes not sent yet (flags, feedback, errors)
 -- beside the findings, so a store holding only notes is not "empty".
--- The curator also sends O once a session when it is a member with curator
--- mode on, and L when it opts out. Nothing here deletes a record: only V.
+-- A pull session (Task #519; Cobanyte, 2026-10-25: a pull of 1,000 items
+-- went as 5 or 6 blocks, each with its own thank-you line, and "the curator
+-- shouldn't mark off items as transferred until my client records them as
+-- completed"): one pull of several blocks is one session. Its Q's 7th field
+-- ("1" the first block, "0" a later one; Protocol.SESSION_CAP) opens or
+-- continues it; the blocks K acknowledged are held here, out of the next
+-- block's snapshot but not marked, until the K of the block whose S said
+-- more:0 marks them all (Store.Acknowledged, Notes.Acknowledged, the
+-- history) and says the one thank-you; an X saying Protocol.STOP_REASON
+-- marks them too (the author keeps what he has), and a refusal "empty"
+-- after held blocks ends the pull as done. Anything else drops the session
+-- unmarked, so its findings all go again: a "1" (the author started over),
+-- an X saying Protocol.ABORT_REASON, the curator's own cancel, a reload or
+-- logout here (the session lives only in memory), or SESSION_IDLE with no
+-- next block. A "0" with no session is refused "restart", and an N for a
+-- pull not held here is answered with X Protocol.LOST_REASON. One line says
+-- the pull started, and ask-first prompts only before its first block. A Q
+-- without the field (an older console) marks each block at its K, as before.
+-- The curator also sends O once per login (and again after joining the
+-- community) when it is a member with curator mode on, and L when it opts out. Nothing here deletes a record: only V.
 -- Each step is also written to the curator's own collection history
 -- (Curator.History: the request, the start, refusals, K, V, cancels), which
 -- nothing sends.
@@ -67,10 +85,18 @@ Curator.Sharing = Sharing
 Sharing.PROMPT_EXPIRES = 30 * 60
 Sharing.LINK = "addon:RecollectCurator:review"
 
-local transfer = nil   -- { request, mode, sender, pending, payload, chunks, checksum, sent, waitingK }
+local transfer = nil   -- { request, mode, sender, pending, payload, chunks, checksum, sent, localOnly, kind, codec, session
+                       --   (part of a pull session), taken, left, waitingK }
 local prompt = nil     -- { request, mode, sender, at, localOnly, opts }
 local cancelled = {}   -- { { request, sender } }: X for a pull not started yet (a deferred start never begins)
 local CANCELLED_KEPT = 20
+-- the pull session (Task #519): { sender, mode, localOnly, blocks = { { request,
+-- pending, quarantined } }, recs, confirms, notes ([key] = rev held back),
+-- frozen ([block] = true), sent (observations acknowledged), total, last,
+-- announced, lastRequest (the newest block started, for a cancel between
+-- blocks) }
+local session = nil
+Sharing.SESSION_IDLE = 15 * 60
 
 local function CuratorID()
   return Curator.Main.CuratorID()
@@ -272,14 +298,17 @@ local function SortedKeys(tbl)
   return keys
 end
 
--- AddNotes(out, held, room): the notes not sent yet, in key order, as many
--- as room allows; returns how many were taken and how many are left
-local function AddNotes(out, held, room)
+-- AddNotes(out, held, room, skip): the notes not sent yet, in key order, as
+-- many as room allows, less those skip holds at the same revision (a pull
+-- session's); returns how many were taken and how many are left
+local function AddNotes(out, held, room, skip)
   local wire, keys = Curator.Notes.Pending()
   out.notes, held.notes = {}, {}
   local taken, left = 0, 0
   for _, key in ipairs(SortedKeys(wire)) do
-    if taken < room then
+    if skip and skip[key] ~= nil and skip[key] == keys[key] then
+      -- already in this pull, acknowledged and waiting for its end
+    elseif taken < room then
       out.notes[key], held.notes[key] = wire[key], keys[key]
       taken = taken + 1
     else
@@ -289,13 +318,14 @@ local function AddNotes(out, held, room)
   return taken, left
 end
 
--- FrozenLeft(except): the findings and stamps of the frozen blocks still to
--- send, other than except. S's "more" counts them, so the author's
--- collection goes on through them by itself and leaves nothing pending
-local function FrozenLeft(except)
+-- FrozenLeft(except, skip): the findings and stamps of the frozen blocks
+-- still to send, other than except and those skip holds (a pull session's).
+-- S's "more" counts them, so the author's collection goes on through them by
+-- itself and leaves nothing pending
+local function FrozenLeft(except, skip)
   local n = 0
   for _, block in ipairs(Curator.Store.DB().frozen) do
-    if block ~= except and not block.awaiting and not block.rejected then
+    if block ~= except and not block.awaiting and not block.rejected and not (skip and skip[block]) then
       n = n + CobySuite_Recollect.Utilities.TableCount(block.records or {}) + CobySuite_Recollect.Utilities.TableCount(block.confirms or {})
     end
   end
@@ -324,26 +354,38 @@ local function FrozenSnapshot(block)
   return out
 end
 
--- Snapshot(limit, store): the payload table (the intake shape's fields), what
--- it holds for K (Store.Pending's shape, or { block } for a frozen block) and
--- how many observations are left for a later pull. At most limit
--- observations (records, then stamps, then notes, each in key order, so the
--- same store always cuts the same way); store is the token the author's Q
--- handed out, carried back. The live findings go first; once none is
--- pending, the oldest frozen block not waiting for V goes whole
-function Sharing.Snapshot(limit, store)
+-- Snapshot(limit, store, except): the payload table (the intake shape's
+-- fields), what it holds for K (Store.Pending's shape, or { block } for a
+-- frozen block) and how many observations are left for a later pull. At
+-- most limit observations (records, then stamps, then notes, each in key
+-- order, so the same store always cuts the same way); store is the token
+-- the author's Q handed out, carried back; except, a pull session: what its
+-- acknowledged blocks hold is left out (a record or stamp only at the
+-- revision held, so one changed since goes again). The live findings go
+-- first; once none is pending, the oldest frozen block not waiting for V
+-- goes whole
+function Sharing.Snapshot(limit, store, except)
   limit = limit or Protocol.OBSERVATIONS
   local db = Curator.Store.DB()
   local pending = Curator.Store.Pending()
   local versions = Host.Versions()
+  if except then
+    for id, rev in pairs(except.recs) do
+      if pending.recs[id] == rev then pending.recs[id] = nil end
+    end
+    for key, rev in pairs(except.confirms) do
+      if pending.confirms[key] == rev then pending.confirms[key] = nil end
+    end
+  end
+  local skipNotes, skipFrozen = except and except.notes, except and except.frozen
   if not next(pending.recs) and not next(pending.confirms) then
-    local block = Curator.Store.NextFrozen()
+    local block = Curator.Store.NextFrozen(skipFrozen)
     if block then
       local out = FrozenSnapshot(block)
       out.store = store
       local held = { block = block }
-      local _, left = AddNotes(out, held, limit)
-      return out, held, left + FrozenLeft(block)
+      local _, left = AddNotes(out, held, limit, skipNotes)
+      return out, held, left + FrozenLeft(block, skipFrozen)
     end
   end
   local out = { protocol = Protocol.VERSION, curator = CuratorID(), store = store, records = {}, confirms = {}, contexts = {},
@@ -377,8 +419,8 @@ function Sharing.Snapshot(limit, store)
   end
   for index in pairs(used) do out.contexts[index] = Copy(db.contexts[index]) end
   -- the notes not sent yet (flags, feedback, errors: Curator.Notes)
-  local _, notesLeft = AddNotes(out, held, limit - taken)
-  return out, held, left + notesLeft + FrozenLeft()
+  local _, notesLeft = AddNotes(out, held, limit - taken, skipNotes)
+  return out, held, left + notesLeft + FrozenLeft(nil, skipFrozen)
 end
 
 local Count = CobySuite_Recollect.Utilities.TableCount
@@ -391,6 +433,73 @@ local function Remember(step, ...)
   local ok, result = pcall(history[step], ...)
   if not ok then Host.Log("Curator history (%s) failed: %s", tostring(step), tostring(result)) end
   return ok and result or nil
+end
+
+-------------------------------------------------------------------------------
+-- The pull session (Task #519)
+-------------------------------------------------------------------------------
+local THANKS = "Curator findings sent: the author has them. Thank you."
+
+-- Observations(snapshot): what one block carries, as S's info counts it
+local function Observations(snapshot)
+  return Count(snapshot.records) + Count(snapshot.confirms) + Count(snapshot.notes)
+end
+
+-- Commit(): the session's acknowledged blocks are marked sent, each as its
+-- own K would have marked it, in the order they came; the session ends
+local function Commit()
+  local s = session
+  if not s then return end
+  session = nil
+  for _, held in ipairs(s.blocks) do
+    if held.pending.block then
+      Curator.Store.FrozenAcknowledged(held.pending.block, held.request, held.quarantined)
+    else
+      Curator.Store.Acknowledged(held.request, held.pending, held.quarantined)
+    end
+    Curator.Notes.Acknowledged(held.request, held.pending.notes)
+    Remember("Acknowledged", held.request)
+  end
+  Host.Log("Curator pull for %s marked sent: %d %s, %d observations", tostring(s.sender), #s.blocks,
+    #s.blocks == 1 and "block" or "blocks", s.sent)
+end
+
+-- Drop(by): the session ends unmarked: everything it held stays pending and
+-- goes with the next collection; by ("author", "you", "expired") goes in
+-- each block's history entry
+local function Drop(by)
+  local s = session
+  if not s then return nil end
+  session = nil
+  for _, held in ipairs(s.blocks) do Remember("Cancelled", held.request, by) end
+  Host.Log("Curator pull for %s dropped (%s): %d %s acknowledged, none marked sent", tostring(s.sender), tostring(by),
+    #s.blocks, #s.blocks == 1 and "block" or "blocks")
+  return s
+end
+
+-- ExpireIdle(): a session with no block in flight and none asked for within
+-- SESSION_IDLE is dropped. Checked wherever a later block's Q would be honoured
+-- (not only when the transfer window polls Status), so a stale session never
+-- answers a "0" from the author
+local function ExpireIdle()
+  if session and not transfer and GetServerTime() - (session.last or 0) > Sharing.SESSION_IDLE then Drop("expired") end
+end
+
+-- Hold(t, quarantined): a block K acknowledged joins the session, out of
+-- the next block's snapshot, not marked yet
+local function Hold(t, quarantined)
+  local s = session
+  s.blocks[#s.blocks + 1] = { request = t.request, pending = t.pending, quarantined = quarantined }
+  if t.pending.block then s.frozen[t.pending.block] = true end
+  for id, rev in pairs(t.pending.recs or {}) do s.recs[id] = rev end
+  for key, rev in pairs(t.pending.confirms or {}) do s.confirms[key] = rev end
+  for key, rev in pairs(t.pending.notes or {}) do s.notes[key] = rev end
+  s.sent, s.last = s.sent + (t.taken or 0), GetServerTime()
+end
+
+-- Ours(sender): whether the open session is that author character's
+local function Ours(sender)
+  return session ~= nil and session.sender == sender
 end
 
 -------------------------------------------------------------------------------
@@ -414,7 +523,9 @@ local function SendChunk(seq)
     if Sharing.OnChanged then pcall(Sharing.OnChanged) end
   end
   if current.localOnly then
-    Transport.EnqueueLocal(text, OnSent)
+    -- tagged with the request, so a stopped collection's parts still waiting
+    -- for their frame are never handed over (Transport.Drop)
+    Transport.EnqueueLocal(text, OnSent, current.request)
   else
     -- to the author who asked (NET-01); test mode keeps its own route
     Transport.Enqueue(text, current.request, OnSent, false, current.mode ~= Protocol.TEST and current.sender or nil)
@@ -434,7 +545,7 @@ function Sharing.PackBlock(opts)
   local wireMax = Protocol.EncodedSize(maxRaw)
   local limit = Protocol.OBSERVATIONS
   while true do
-    local snapshot, pending, left = Sharing.Snapshot(limit, opts.store)
+    local snapshot, pending, left = Sharing.Snapshot(limit, opts.store, opts.except)
     if not next(snapshot.records) and not next(snapshot.confirms) and not next(snapshot.notes) then return nil, "empty" end
     local payload, raw = Protocol.Pack(snapshot, opts.codec)
     -- a codec that failed here is the codec's, which the author retries
@@ -462,9 +573,36 @@ local function TakeCancelled(request, sender)
   return false
 end
 
+-- OpenSession(request, mode, sender, localOnly, opts): the session this
+-- block belongs to (Task #519), set in opts.except; false when a later
+-- block's Q finds none (refused "restart": this client reloaded mid-pull,
+-- or its curator cancelled it)
+local function OpenSession(request, mode, sender, localOnly, opts)
+  if opts.session == "1" then
+    -- the author starts a pull: whatever an earlier one held goes unmarked
+    -- (he dropped those blocks when it ended)
+    if session then Drop("author") end
+  elseif opts.session == "0" then
+    ExpireIdle()
+    if not Ours(sender) then
+      Refuse(request, mode, "restart", localOnly, sender)
+      return false
+    end
+  else
+    -- a Q without the field: an older console, which marks each block at its K
+    if Ours(sender) then Commit() end
+    return true
+  end
+  session = session or { sender = sender, mode = mode, localOnly = localOnly, blocks = {}, recs = {}, confirms = {},
+    notes = {}, frozen = {}, sent = 0 }
+  session.last = GetServerTime()
+  opts.except = session
+  return true
+end
+
 -- Starts sending a pull's collection (in a later frame: packing a big
 -- store is the costliest step); localOnly: the author is this very
--- character, so nothing is whispered; opts = { store, large, codec } from Q
+-- character, so nothing is whispered; opts = { store, large, codec, session } from Q
 function Sharing.Start(request, mode, sender, localOnly, opts)
   if TakeCancelled(request, sender) then
     Host.Log("Curator collection %s not started: the author cancelled it first", tostring(request))
@@ -472,15 +610,34 @@ function Sharing.Start(request, mode, sender, localOnly, opts)
     return false
   end
   opts = opts or {}
+  if not OpenSession(request, mode, sender, localOnly, opts) then return false end
   local snapshot, pending, left, payload, raw = Sharing.PackBlock(opts)
   if not snapshot then
+    if opts.except and session == opts.except then
+      if pending == "empty" and #session.blocks > 0 then
+        -- nothing left after the blocks already acknowledged: the pull is done
+        Commit()
+        if mode == Protocol.LIVE then Host.Print(THANKS) end
+      elseif #session.blocks == 0 then
+        session = nil
+      end
+    end
     Refuse(request, mode, pending, localOnly, sender)
+    if Sharing.OnChanged then pcall(Sharing.OnChanged) end
     return false
   end
   local codec = Protocol.IsCodec(opts.codec) and opts.codec or nil
   transfer = { request = request, mode = mode, sender = sender, pending = pending, payload = payload,
     chunks = Protocol.Chunks(payload, request), checksum = Protocol.Checksum(payload), sent = 0, localOnly = localOnly,
-    kind = Protocol.DataKind(codec), codec = codec }
+    kind = Protocol.DataKind(codec), codec = codec, session = opts.except ~= nil, taken = Observations(snapshot),
+    left = left }
+  local announce = false
+  if session and transfer.session then
+    announce = not session.announced
+    session.announced = true
+    session.lastRequest = request
+    session.total = session.sent + transfer.taken + left
+  end
   Remember("Started", request, sender, mode, snapshot, #payload, #transfer.chunks, localOnly)
   Host.Log("Curator collection %s for %s: %d findings, %d stamps, %d notes, %d bytes in %d parts%s%s", tostring(request),
     tostring(sender), Count(snapshot.records), Count(snapshot.confirms), Count(snapshot.notes), #payload, #transfer.chunks,
@@ -496,8 +653,14 @@ function Sharing.Start(request, mode, sender, localOnly, opts)
   end
   for seq = 1, #transfer.chunks do SendChunk(seq) end
   if mode == Protocol.LIVE and not localOnly then
-    Host.Print(("Sending curator findings (%d KB). /rec curator to watch or cancel."):format(
-      math.max(1, math.ceil(#payload / 1024))))
+    if announce then
+      -- one line for the whole pull, however many blocks it takes
+      Host.Print(("Sending %d curator %s to the author. /rec curator to watch or cancel."):format(session.total,
+        session.total == 1 and "finding" or "findings"))
+    elseif not transfer.session then
+      Host.Print(("Sending curator findings (%d KB). /rec curator to watch or cancel."):format(
+        math.max(1, math.ceil(#payload / 1024))))
+    end
   end
   if Sharing.OnChanged then pcall(Sharing.OnChanged) end
   return true
@@ -507,7 +670,9 @@ function Sharing.OnRequest(msg)
   if not Curator.Main.Available() or not FromAuthor(msg) then return end
   local request = msg.fields[1]
   -- codec: Q's sixth field (Task #419), nil from a plain pull's five
-  local opts = { store = msg.fields[3], large = msg.fields[5] == "1", codec = msg.fields[6] ~= "" and msg.fields[6] or nil }
+  -- session: Q's seventh (Task #519), nil from a Q of six or five
+  local opts = { store = msg.fields[3], large = msg.fields[5] == "1", codec = msg.fields[6] ~= "" and msg.fields[6] or nil,
+    session = msg.fields[7] }
   -- the author's hint that he pinned this character (Trusted stamps; Store.Wanted)
   Curator.Store.SetPinned(msg.fields[4] == "1")
   local localOnly = Transport.IsLocalPull(msg.mode, msg.sender)
@@ -530,9 +695,18 @@ function Sharing.OnRequest(msg)
     Refuse(request, msg.mode, "codec", localOnly, msg.sender)
     return
   end
+  -- a later block of a pull this client no longer holds is refused at once,
+  -- never prompted for (Task #519)
+  if opts.session == "0" then ExpireIdle() end
+  if opts.session == "0" and not Ours(msg.sender) then
+    Refuse(request, msg.mode, "restart", localOnly, msg.sender)
+    return
+  end
   Host.Log("Curator collection %s requested by %s (%s)", tostring(request), tostring(msg.sender), state)
-  Remember("Asked", request, msg.sender, msg.mode, { prompt = state == "ask", localOnly = localOnly })
-  if state == "ask" then
+  -- a later block of a pull the curator already allowed asks nothing (Task #519)
+  local ask = state == "ask" and opts.session ~= "0"
+  Remember("Asked", request, msg.sender, msg.mode, { prompt = ask, localOnly = localOnly })
+  if ask then
     prompt = { request = request, mode = msg.mode, sender = msg.sender, at = GetServerTime(),
       localOnly = localOnly, opts = opts }
     if Sharing.OnPrompt then pcall(Sharing.OnPrompt, prompt) end
@@ -561,7 +735,16 @@ function Sharing.Prompt()
 end
 
 function Sharing.OnResend(msg)
-  if not FromAuthor(msg) or not transfer or msg.fields[1] ~= transfer.request then return end
+  if not FromAuthor(msg) then return end
+  if not transfer or msg.fields[1] ~= transfer.request then
+    -- a block this client doesn't hold (it reloaded or logged out mid-block):
+    -- said at once, so the author ends the pull rather than waiting out his
+    -- resends (Task #519)
+    Host.Log("Curator resend asked for %s, which this client doesn't hold: telling the author it is lost",
+      tostring(msg.fields[1]))
+    SendTo(msg.sender, Transport.IsLocalPull(msg.mode, msg.sender), "X", msg.mode, msg.fields[1], Protocol.LOST_REASON)
+    return
+  end
   for _, seq in ipairs(Protocol.ParseList(msg.fields[2])) do SendChunk(tonumber(seq)) end
 end
 
@@ -572,16 +755,25 @@ function Sharing.OnAcknowledge(msg)
     return
   end
   Host.Log("Curator collection %s acknowledged: the author has it", tostring(transfer.request))
-  if transfer.pending.block then
-    Curator.Store.FrozenAcknowledged(transfer.pending.block, transfer.request, Protocol.ParseList(msg.fields[3]))
-  else
-    Curator.Store.Acknowledged(transfer.request, transfer.pending, Protocol.ParseList(msg.fields[3]))
-  end
-  Curator.Notes.Acknowledged(transfer.request, transfer.pending.notes)
-  Remember("Acknowledged", transfer.request)
-  local mode = transfer.mode
+  local current, quarantined = transfer, Protocol.ParseList(msg.fields[3])
   transfer = nil
-  if mode == Protocol.LIVE then Host.Print("Curator findings sent: the author has them. Thank you.") end
+  if current.session and Ours(current.sender) then
+    -- a block of a pull: held until the pull's last block (Task #519)
+    Hold(current, quarantined)
+    if current.left == 0 then
+      Commit()
+      if current.mode == Protocol.LIVE then Host.Print(THANKS) end
+    end
+  else
+    if current.pending.block then
+      Curator.Store.FrozenAcknowledged(current.pending.block, current.request, quarantined)
+    else
+      Curator.Store.Acknowledged(current.request, current.pending, quarantined)
+    end
+    Curator.Notes.Acknowledged(current.request, current.pending.notes)
+    Remember("Acknowledged", current.request)
+    if current.mode == Protocol.LIVE then Host.Print(THANKS) end
+  end
   if Sharing.OnChanged then pcall(Sharing.OnChanged) end
 end
 
@@ -629,6 +821,7 @@ local function Stop(printed, by, rejected)
   if not transfer then return end
   Transport.Drop(transfer.request)
   if rejected then Remember("Rejected", transfer.request) else Remember("Cancelled", transfer.request, by) end
+  Host.Log("Curator collection %s stopped (%s)", tostring(transfer.request), rejected and "rejected by the author" or tostring(by))
   local mode = transfer.mode
   transfer = nil
   if printed and mode == Protocol.LIVE then
@@ -638,9 +831,36 @@ local function Stop(printed, by, rejected)
   if Sharing.OnChanged then pcall(Sharing.OnChanged) end
 end
 
+-- EndSession(reason, mode): the author's X about a pull session (Task #519):
+-- STOP_REASON marks what he has, ABORT_REASON drops it all unmarked; true
+-- when it was one of those
+local function EndSession(reason, mode)
+  local live = mode == Protocol.LIVE
+  if reason == Protocol.STOP_REASON then
+    Commit()
+    if live then Host.Print("The author paused this curator collection. What reached the author is kept; the rest goes later.") end
+    return true
+  end
+  if reason == Protocol.ABORT_REASON then
+    Drop("author")
+    if live then
+      Host.Print("The author stopped this curator collection before it finished. Nothing was marked sent; your findings go with the next collection.")
+    end
+    return true
+  end
+  return false
+end
+
 function Sharing.OnCancel(msg)
   if not FromAuthor(msg) then return end
-  local request = msg.fields[1]
+  local request, reason = msg.fields[1], msg.fields[2]
+  -- between two blocks of a pull (a start still waiting its frame never begins)
+  if (not transfer or request ~= transfer.request) and Ours(msg.sender) and EndSession(reason, msg.mode) then
+    cancelled[#cancelled + 1] = { request = request, sender = msg.sender }
+    while #cancelled > CANCELLED_KEPT do table.remove(cancelled, 1) end
+    if Sharing.OnChanged then pcall(Sharing.OnChanged) end
+    return
+  end
   if not transfer or request ~= transfer.request then
     -- a pull not started yet: an ask-first prompt is taken back, and a
     -- start still waiting its frame never begins (the author's Stop and keep)
@@ -663,35 +883,87 @@ function Sharing.OnCancel(msg)
     -- the notes it carried too: they were left pending and sent again (review CUR-02)
     if transfer.pending.notes then Curator.Notes.Rejected(transfer.pending.notes) end
   end
+  if transfer.session and Ours(msg.sender) then
+    -- a block of a pull: a rejection or another X (a retry) leaves the pull
+    -- going; the author's next Q goes on with it (Task #519)
+    Stop(rejected, "author", rejected)
+    EndSession(reason, msg.mode)
+    if Sharing.OnChanged then pcall(Sharing.OnChanged) end
+    return
+  end
   Stop(true, "author", rejected)
 end
 
--- Cancel(): the curator stops the transfer (the transfer window, /rec curator cancel)
+-- Cancel(): the curator stops the transfer (the transfer window, /rec
+-- curator cancel); a pull session goes unmarked, between blocks too
 function Sharing.Cancel()
-  if not transfer then return false end
-  SendTo(transfer.sender, transfer.localOnly, "X", transfer.mode, transfer.request, "cancelled")
-  Stop(true, "you")
+  if not transfer and not session then return false end
+  local s = session
+  if transfer then
+    SendTo(transfer.sender, transfer.localOnly, "X", transfer.mode, transfer.request, "cancelled")
+    Stop(s == nil, "you")
+  else
+    -- between two blocks: the newest acknowledged block's request, else the
+    -- newest one started (a session whose first block was stopped holds none)
+    local request = #s.blocks > 0 and s.blocks[#s.blocks].request or s.lastRequest
+    if request then SendTo(s.sender, s.localOnly, "X", s.mode, request, "cancelled") end
+  end
+  if s then
+    Drop("you")
+    if s.mode == Protocol.LIVE then
+      Host.Print("Curator collection cancelled. Nothing was marked sent; your findings go with the next collection.")
+    end
+    if Sharing.OnChanged then pcall(Sharing.OnChanged) end
+  end
   return true
 end
 
--- Status(): { request, sent, total, bytes, waitingK, paused } or nil
+-- Status(): { request, sent, total, bytes, waitingK, paused, pull } or nil.
+-- sent, total and bytes are the block being sent (0 between two blocks);
+-- pull, during a pull session (Task #519): { done, total, blocks, between },
+-- the observations sent of the whole pull, the block in progress counted by
+-- its parts. A session idle past SESSION_IDLE is dropped here
 function Sharing.Status()
-  if not transfer then return nil end
-  return { request = transfer.request, sent = transfer.sent, total = #transfer.chunks, bytes = #transfer.payload,
-    waitingK = transfer.waitingK == true, paused = Transport.IsPaused() }
+  ExpireIdle()
+  if not transfer and not session then return nil end
+  local out = { sent = 0, total = 0, bytes = 0, waitingK = false, paused = Transport.IsPaused() }
+  if transfer then
+    out.request, out.sent, out.total, out.bytes = transfer.request, transfer.sent, #transfer.chunks, #transfer.payload
+    out.waitingK = transfer.waitingK == true
+  end
+  if session then
+    local block = 0
+    if transfer and transfer.session and out.total > 0 then
+      block = math.floor((transfer.taken or 0) * math.min(out.sent, out.total) / out.total)
+    end
+    out.pull = { done = session.sent + block, total = math.max(session.total or 0, session.sent), blocks = #session.blocks,
+      between = transfer == nil }
+  end
+  return out
 end
 
--- Holds(key): whether the running collection carries this record ID or
--- stamp key as it was when the collection began (a frozen block goes whole:
--- HoldsBlock)
+-- InSession(request): whether that block was acknowledged and waits for the
+-- rest of its pull (Task #519)
+function Sharing.InSession(request)
+  for _, held in ipairs(session and session.blocks or {}) do
+    if held.request == request then return true end
+  end
+  return false
+end
+
+-- Holds(key): whether the running collection, or the pull it belongs to,
+-- carries this record ID or stamp key as it was when the collection began
+-- (a frozen block goes whole: HoldsBlock)
 function Sharing.Holds(key)
+  if session and (session.recs[key] ~= nil or session.confirms[key] ~= nil) then return true end
   local held = transfer and transfer.pending
   if not held or held.block then return false end
   return (held.recs ~= nil and held.recs[key] ~= nil) or (held.confirms ~= nil and held.confirms[key] ~= nil)
 end
 
--- HoldsBlock(block): whether the running collection is that frozen block
+-- HoldsBlock(block): whether the running collection, or its pull, is that frozen block
 function Sharing.HoldsBlock(block)
+  if session and session.frozen[block] then return true end
   return transfer ~= nil and transfer.pending ~= nil and transfer.pending.block == block
 end
 
@@ -753,14 +1025,16 @@ frame:SetScript("OnEvent", function(_, event)
 end)
 
 -------------------------------------------------------------------------------
--- Tests: _test.Swap(state) puts state in place of the transfer and the
--- prompt (none when state is nil) and returns what it
--- replaced (the loopback's set-aside, as Transport._test.Swap)
+-- Tests: _test.Swap(state) puts state in place of the transfer, the
+-- prompt and the pull session (none when state is nil) and returns what it
+-- replaced (the loopback's set-aside, as Transport._test.Swap);
+-- _test.Session() the pull session, as it stands
 -------------------------------------------------------------------------------
 Sharing._test = {}
 function Sharing._test.Swap(state)
-  local old = { transfer = transfer, prompt = prompt, cancelled = cancelled }
+  local old = { transfer = transfer, prompt = prompt, cancelled = cancelled, session = session }
   state = state or {}
-  transfer, prompt, cancelled = state.transfer, state.prompt, state.cancelled or {}
+  transfer, prompt, cancelled, session = state.transfer, state.prompt, state.cancelled or {}, state.session
   return old
 end
+function Sharing._test.Session() return session end

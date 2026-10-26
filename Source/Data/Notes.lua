@@ -67,8 +67,8 @@ Recollect.Data.Notes = {
   },
   {
     items = { 226120 },   -- Deployable Battle Supplies
-    text = "Players drop it at world bosses, outdoor events and outside Delves so everyone nearby gets the buff. It shares "
-      .. "its 1-hour cooldown with the other deployables (the Recovery Keg and the Wind-Wrangling Spire).",
+    text = "Players use it at world bosses, outdoor events and outside Delves. It shares its 1-hour cooldown with the other "
+      .. "deployables (the Recovery Keg and the Wind-Wrangling Spire).",
     from = "The War Within Delves",
     confirmInGame = "Use one outdoors: nearby players get the stat buff, and a Deployable Recovery Keg shows the shared cooldown.",
     confirmed = false,
@@ -76,8 +76,8 @@ Recollect.Data.Notes = {
   },
   {
     items = { 226132 },   -- Deployable Recovery Keg
-    text = "Players drop it at world bosses and outdoor events to heal everyone nearby. It shares its 1-hour cooldown with "
-      .. "the other deployables (Battle Supplies and the Wind-Wrangling Spire).",
+    text = "Players use it at world bosses and outdoor events. It shares its 1-hour cooldown with the other deployables "
+      .. "(Battle Supplies and the Wind-Wrangling Spire).",
     from = "The War Within Delves",
     confirmInGame = "Use one outdoors: nearby players are healed to full, and Deployable Battle Supplies shows the shared "
       .. "cooldown.",
@@ -105,7 +105,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 269586 },   -- Emergency Soul Link
-    text = "Anyone can use it, not only engineers, so raid and Mythic+ groups want it for a battle resurrection.",
+    text = "Any player can use it, engineer or not, so raid and Mythic+ groups want it for a battle resurrection.",
     howMany = "1 per resurrection",
     from = "Crafted by Midnight Engineering; also sold on the Auction House",
     confirmInGame = "Hover it: its Use line describes bringing a dead party member back in combat.",
@@ -126,7 +126,7 @@ Recollect.Data.Notes = {
   {
     items = { 273000 },   -- Corrosive Soul
     text = "Given to Er'inye for Corrosive Coins, which buy appearance ensembles and decor from the vendor beside her and "
-      .. "pay for Altar of Corrosion upgrades (Corrode Spirit).",
+      .. "pay for Altar of Corrosion upgrades (the Corrosive Spirit ranks).",
     howMany = "1 per Satchel of Corrosive Coins",
     where = "Er'inye, in front of the Altar of Corrosion, Vaults of Atal'Utek (51.1, 62.7)",
     confirmInGame = "Talk to Er'inye at the Altar of Corrosion: the Satchel of Corrosive Coins costs 1 Corrosive Soul.",
@@ -182,8 +182,7 @@ Recollect.Data.Notes = {
     text = "Traded for housing lumber: one Essence buys a stack of 20 lumber of any of the 12 expansions' kinds from the "
       .. "neighborhood lumber vendors.",
     howMany = "1 per stack of 20 lumber",
-    where = "Lestia Goldenstrike in Founder's Point and Xiz'ro in Razorwind Shores, near the town-center contractors "
-      .. "(as of early 2026)",
+    where = "Lestia Goldenstrike in Founder's Point and Xiz'ro in Razorwind Shores, near the town-center contractors",
     from = "Rarely from harvesting lumber, and one from each housing weekly quest",
     confirmInGame = "Open Lestia Goldenstrike's or Xiz'ro's vendor window: a stack of lumber costs 1 Essence of Lumber.",
     confirmed = false,
@@ -214,7 +213,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 271424 },   -- Diver's Key Fragment
-    text = "Three fragments combine into a Diver's Key for the Sunken Diver's Chest, which holds the Ancient Amani Mask, a toy.",
+    text = "Collected for the Ancient Amani Mask, a toy that the Sunken Diver's Chest holds.",
     howMany = "3 per key",
     where = "The Coiled Isle: the chest at 65.4, 5.6",
     from = "Glittering Grouper Brinetail along the north shore of the Coiled Isle (61.2, 14.0; 63.6, 13.2; 65.4, 5.6; 67.2, 5.0)",
@@ -224,8 +223,8 @@ Recollect.Data.Notes = {
   },
   {
     items = { 274481 },   -- Keepsake Corruption
-    text = "Paid to the Cursed Keepsake: its quest takes it, and further copies of its decoration cost 100 each.",
-    howMany = "100 for each further decoration",
+    text = "Paid to the Cursed Keepsake: its quest takes it, and further copies of its decoration cost 100 Keepsake Corruption each.",
+    howMany = "100 Keepsake Corruption for each further decoration",
     where = "The Cursed Keepsake in your housing neighborhood",
     from = "Enemies in the Cursed Keepsake scenario; those defeated over its floor pools give more",
     quest = 98204,
@@ -236,7 +235,7 @@ Recollect.Data.Notes = {
   {
     items = { 276547 },   -- Afflicted Soul
     text = "Use it before accepting a Nightmare Prey hunt for a faster hunt and an extra Preyhunter's Champion Chest at its end; in a group, each hunter uses their own.",
-    from = "Heavy Trunks in Bountiful Delves of tier 6 or higher, once your Preyhunter's Journey reaches rank 4",
+    from = "Bountiful Heavy Trunks in Bountiful Delves of tier 6 or higher, once your Prey Journey reaches rank 4",
     confirmInGame = "With no hunt active, use one Soul, accept a Nightmare hunt, and check the hunt's progress and the extra chest.",
     confirmed = false,
     researched = "2026-10-05",
@@ -244,7 +243,7 @@ Recollect.Data.Notes = {
   {
     items = { 245929, 245931, 245933 },   -- Fleeting flasks
     text = "Taken from a Midnight flask cauldron an alchemist places; which flasks it offers follows the recipes its makers know.",
-    from = "A flask cauldron (item 241318) placed by an alchemist",
+    from = "A flask cauldron such as the Cauldron of Sin'dorei Flasks, placed by an alchemist",
     confirmInGame = "Take each flask from a placed cauldron and check its item.",
     confirmed = false,
     researched = "2026-10-05",
@@ -252,7 +251,7 @@ Recollect.Data.Notes = {
   {
     items = { 245902, 245916, 245898 },   -- Fleeting potions
     text = "Taken from a Midnight potion cauldron an alchemist places; which potions it offers follows the recipes its makers know.",
-    from = "A potion cauldron (item 241284) placed by an alchemist",
+    from = "A potion cauldron such as the Voidlight Potion Cauldron, placed by an alchemist",
     confirmInGame = "Take each potion from a placed cauldron and check its item.",
     confirmed = false,
     researched = "2026-10-05",
@@ -260,7 +259,7 @@ Recollect.Data.Notes = {
   {
     items = { 239142, 240995 },   -- Bottle of Mysterious Wisdom, Fortuitous Satchel
     text = "Rewards of the Winds of Mysterious Fortune leveling event.",
-    from = "Mysterious Satchels (item 235054) during Winds of Mysterious Fortune",
+    from = "Mysterious Satchels (the first of the day is a Pristine Mysterious Satchel) during Winds of Mysterious Fortune",
     confirmInGame = "Open the event's satchels and check for these items.",
     confirmed = false,
     researched = "2026-10-05",
@@ -268,7 +267,7 @@ Recollect.Data.Notes = {
   {
     items = { 116403 },   -- Frightened Bush Chicken
     text = "Teaches a companion pet, found in Pilgrim's Bounty's seasonal reward package.",
-    from = "The Pilgrim's Bounty reward container (item 116404)",
+    from = "The Pilgrim's Bounty reward container, itself named Pilgrim's Bounty",
     confirmInGame = "Open the reward container during Pilgrim's Bounty and check for this pet.",
     confirmed = false,
     researched = "2026-10-05",
@@ -291,8 +290,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 33820 },   -- Weather-Beaten Fishing Hat
-    text = "A fishing hat with a reusable lure.",
-    from = "Fishing daily reward bags",
+    text = "A prize from the reward bags of the fishing dailies.",
     confirmInGame = "Open fishing daily reward bags and check for the hat; use its lure.",
     confirmed = false,
     researched = "2026-10-05",
@@ -300,7 +298,7 @@ Recollect.Data.Notes = {
   {
     items = { 140999, 141000 },   -- Replica Lion's Fang, Replica Lion's Heart
     text = "Alliance replica weapon appearances from the Warcraft movie promotion.",
-    from = "The promotion's Alliance appearance package (item 140997)",
+    from = "The promotion's Alliance appearance package, the Alliance Strongbox",
     confirmInGame = "Check the appearance in your collection.",
     confirmed = false,
     researched = "2026-10-05",
@@ -308,7 +306,7 @@ Recollect.Data.Notes = {
   {
     items = { 141001, 141002 },   -- Replica Blood Guard's Cleaver, Replica Staff of Gul'dan
     text = "Horde replica weapon appearances from the Warcraft movie promotion.",
-    from = "The promotion's Horde appearance package (item 140998)",
+    from = "The promotion's Horde appearance package, the Horde Strongbox",
     confirmInGame = "Check the appearance in your collection.",
     confirmed = false,
     researched = "2026-10-05",
@@ -340,7 +338,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228300 },   -- Sun-Baked Ransom Note
-    text = "A clue in the anniversary detective hunt: Search the sunken gnome building off the Tanaris coast, by the bed on its upper floor.",
+    text = "A clue in the anniversary detective hunt: search the sunken gnome building off the Tanaris coast, by the bed on its upper floor.",
     where = "Tanaris: 69.2, 68.6",
     achievement = 40979,
     quest = 84426,
@@ -350,7 +348,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228321 },   -- Dirt-Caked Ransom Note
-    text = "A clue in the anniversary detective hunt: In the Karazhan crypt, cross the pool of hanging bodies and search the back left of the next room.",
+    text = "A clue in the anniversary detective hunt: in the Karazhan crypt, cross the pool of hanging bodies and search the back left of the next room.",
     where = "Deadwind Pass: the crypt entrance at 39.8, 73.1",
     achievement = 40979,
     quest = 84470,
@@ -360,7 +358,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228694 },   -- Damp Ransom Note
-    text = "A clue in the anniversary detective hunt: Buy a Clam Digger from Nikto in Zuldazar and hand it to Gerald nearby.",
+    text = "A clue in the anniversary detective hunt: buy a Clam Digger from Nikto in Zuldazar and hand it to Gerald nearby.",
     where = "Zuldazar: Nikto at 54.3, 54.5, Gerald at 54.2, 54.2",
     achievement = 40979,
     quest = 83794,
@@ -370,7 +368,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228766 },   -- Sandy Ransom Note
-    text = "A clue in the anniversary detective hunt: Search behind the pipes in the underwater tunnel of Thousand Needles for the next receipt.",
+    text = "A clue in the anniversary detective hunt: search behind the pipes in the underwater tunnel of Thousand Needles for the next receipt.",
     where = "Thousand Needles: the tunnel at 66.3, 86.2",
     achievement = 40979,
     quest = 84624,
@@ -380,7 +378,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228769 },   -- Surprisingly Pristine Ransom Note
-    text = "A clue in the anniversary detective hunt: A dog companion digs up bones behind Andrestrasz's cave; bring them to the Unmarked Grave in Stormheim.",
+    text = "A clue in the anniversary detective hunt: a dog companion digs up bones behind Andrestrasz's cave; bring them to the Unmarked Grave in Stormheim.",
     where = "Stormheim: the grave at 37.3, 47.7",
     achievement = 40979,
     quest = 84625,
@@ -390,7 +388,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228977 },   -- Burnt Ransom Note
-    text = "A clue in the anniversary detective hunt: Search the trampoline area in Mount Hyjal.",
+    text = "A clue in the anniversary detective hunt: search the trampoline area in Mount Hyjal.",
     where = "Mount Hyjal: 13.6, 33.5",
     achievement = 40979,
     quest = 84767,
@@ -400,7 +398,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 228985 },   -- Shiny Ransom Note
-    text = "A clue in the anniversary detective hunt: Search near Oshu'gun in Outland's Nagrand.",
+    text = "A clue in the anniversary detective hunt: search near Oshu'gun in Outland's Nagrand.",
     where = "Nagrand (Outland): 35.3, 74.7",
     achievement = 40979,
     quest = 84773,
@@ -410,7 +408,7 @@ Recollect.Data.Notes = {
   },
   {
     items = { 229369 },   -- Ghostly Ransom Note
-    text = "A clue in the anniversary detective hunt: Search atop the Seat of the Primus, behind the portal on the right.",
+    text = "A clue in the anniversary detective hunt: search atop the Seat of the Primus, behind the portal on the right.",
     where = "Maldraxxus: 50.0, 73.8",
     achievement = 40979,
     quest = 84909,

@@ -106,9 +106,15 @@ local function Held(itemID)
   return ok and IsFiniteNumber(n) and n or nil
 end
 
--- One entry's result for itemID
-local function EntryResult(entry, itemID)
-  local done = KnownUse.TargetDone(entry.target)
+-- One entry's result for itemID. A quest that isn't the account's is read
+-- for the character logged in, so another character's copy can't tell
+-- whether that use is done (Task #535)
+local function EntryResult(entry, itemID, otherCharacter)
+  local target = entry.target
+  if otherCharacter and type(target) == "table" and target.quest ~= nil and not target.account then
+    return R.Unknown(Words(entry, "part") .. "; its quest is checked only on the character logged in", nil, "character")
+  end
+  local done = KnownUse.TargetDone(target)
   if done == nil then return R.Unknown(Words(entry, "part") .. "; its progress can't be read yet") end
   if done then
     return R.Result(V.DONE, Words(entry, "part") .. "; you already have "
@@ -139,7 +145,9 @@ R.Register({
     local entries = KnownUse.EntriesFor(ctx.stack.itemID)
     if #entries == 0 then return nil end
     local results = {}
-    for _, entry in ipairs(entries) do results[#results + 1] = EntryResult(entry, ctx.stack.itemID) end
+    for _, entry in ipairs(entries) do
+      results[#results + 1] = EntryResult(entry, ctx.stack.itemID, ctx.otherCharacter ~= nil)
+    end
     -- Any use still needed wins, then one that is useful (any N parts count),
     -- then any unreadable one, else every use is done
     for _, verdict in ipairs({ V.NEEDED, V.USEFUL, V.UNKNOWN }) do

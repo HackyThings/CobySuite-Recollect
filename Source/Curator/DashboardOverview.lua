@@ -202,11 +202,21 @@ local function StatusSection(ctx)
     section.buttons = { "review" }
   elseif status then
     section.icon, section.color = ICONS.wait, C.STATUS_GOLD
-    section.text = status.waitingK and "Everything is sent; waiting for the author's client to confirm it arrived."
-      or ("Sending your findings to the author: %d of %d parts (%s)."):format(math.min(status.sent, status.total),
-        status.total, Dashboard.Size(status.bytes))
-    section.bar = { share = status.total > 0 and math.min(1, status.sent / status.total) or 0,
-      text = ("%d of %d parts"):format(math.min(status.sent, status.total), status.total), color = C.STATUS_GOLD }
+    local pull = status.pull
+    if pull then
+      -- one pull of several blocks: one line and one bar for all of it (Task #519)
+      local done = math.min(pull.done, pull.total)
+      section.text = pull.between and ("Sending your findings to the author: %d of %d sent; waiting for the author to ask for the next part."):format(done, pull.total)
+        or ("Sending your findings to the author: %d of %d sent."):format(done, pull.total)
+      section.bar = { share = pull.total > 0 and math.min(1, done / pull.total) or 0,
+        text = ("%d of %d findings"):format(done, pull.total), color = C.STATUS_GOLD }
+    else
+      section.text = status.waitingK and "Everything is sent; waiting for the author's client to confirm it arrived."
+        or ("Sending your findings to the author: %d of %d parts (%s)."):format(math.min(status.sent, status.total),
+          status.total, Dashboard.Size(status.bytes))
+      section.bar = { share = status.total > 0 and math.min(1, status.sent / status.total) or 0,
+        text = ("%d of %d parts"):format(math.min(status.sent, status.total), status.total), color = C.STATUS_GOLD }
+    end
     if status.paused then
       lines[#lines + 1] = Line("Paused while the game holds addon messages back; it goes on by itself.", C.CAUTION_ORANGE)
     end

@@ -36,6 +36,8 @@ Recollect.UI.AchievementPrompt = Prompt
 
 Prompt.MACRO = "/click AchievementMicroButton"
 Prompt.RETRY = 0.5   -- seconds before the click's result is looked at again
+-- the details window's achievement button clicked in combat
+Prompt.COMBAT_WORDS = "The achievement window can't be opened in combat; click the achievement button again once combat ends."
 
 Prompt.seams = {
   Shown = function() return AchievementFrame ~= nil and AchievementFrame:IsShown() == true end,
@@ -78,7 +80,9 @@ local function Finish()
   local id = pending
   pending = nil
   if dialog then dialog:Hide() end
-  if id then pcall(Prompt.seams.Select, id) end
+  if not id then return end
+  local ok, err = pcall(Prompt.seams.Select, id)
+  if not ok then Recollect.Debug.Warn("UI", "Show Achievement: selecting achievement %s failed: %s", tostring(id), tostring(err)) end
 end
 
 -- After the Open click: the window should be up by now (the load and the
@@ -160,11 +164,24 @@ end
 -- AfterSecureClick(achievementID, wasShown): the details window's
 -- achievement button was clicked (UI/DetailWindow.lua, AchievementButton):
 -- its own macro opened the window on the secure path unless it was shown
--- already; the achievement is selected once the window is up
+-- already; the achievement is selected once the window is up. Returns
+-- "selected", "opening", "combat" (the macro ran nothing; a chat line says
+-- so) or nil (no achievement)
 function Prompt.AfterSecureClick(achievementID, wasShown)
   if not Recollect.Utilities.IsPositiveID(achievementID) then return nil end
+  if wasShown then
+    pending = achievementID
+    Finish()
+    return "selected"
+  end
+  -- in combat the button's macro runs nothing, so the window didn't open:
+  -- say so now, as the prompt's own button does, never "didn't open" after
+  -- the check (Task #535)
+  if Prompt.seams.InCombat() then
+    Prompt.seams.Message(Prompt.COMBAT_WORDS)
+    return "combat"
+  end
   pending = achievementID
-  if wasShown then Finish() return "selected" end
   Prompt.seams.After(0, function() Check(1) end)
   return "opening"
 end

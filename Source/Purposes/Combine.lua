@@ -139,6 +139,10 @@ R.Register({
       if ctx.facts.spellFailed then return R.Unknown("Its Use line can't be loaded", nil, "unreadable") end
       -- whether it has a Use line at all couldn't be read: it may combine
       if tip and ctx.facts.hasSpell == nil then return R.Unknown("Whether it has a Use line can't be read", nil, "unreadable") end
+      -- no tooltip for an item that has a spell: its Use line may say
+      -- "Combine" (rule 14, Task #535); a spell that can't be read is the
+      -- removed check's and the others' to say (Verdicts.Settle)
+      if not tip and ctx.facts.hasSpell == true then return R.Unknown("Its tooltip can't be read", nil, "unreadable") end
       return nil
     end
     local need = CombineCount(tip.useText)

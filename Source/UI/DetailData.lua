@@ -423,6 +423,35 @@ MAKERS.delveReward = function(relation)
     name = "Completing a Delve" }
 end
 
+-- Data format 23 (Task #493): the other activities of the L code, by Relations.ACTIVITY_KINDS' ids (the row's words only)
+local ACTIVITY_ROWS = {
+  [1] = { kindLabel = "Group Finder", name = "A random dungeon or raid through the Group Finder" },
+  [2] = { kindLabel = "Timewalking", name = "A random Timewalking dungeon" },
+  [3] = { kindLabel = "Party Sync", name = "Quests done in Party Sync" },
+  [4] = { kindLabel = "Trial of Style", name = "Taking part in the Trial of Style" },
+  -- Task #517: a Torghast memory's row names its wing and layer (UsedFor.TorghastRow), a patron's order its own
+  [5] = { kindLabel = "Torghast", what = "torghast" },
+  [6] = { kindLabel = "Patron order", name = "Filling a patron's crafting order", what = "patronOrder" },
+  -- Task #521: a garrison work order's row is the NPC taking it (its name, place and waypoint), the input item after
+  [7] = { kindLabel = "Work order" },
+}
+
+MAKERS.activityReward = function(relation)
+  local words = ACTIVITY_ROWS[relation.id]
+  if not words then return nil end
+  if relation.id == 7 then
+    return { tab = "sources", what = "npc", kindLabel = words.kindLabel, id = relation.npc, npcID = relation.npc,
+      input = relation.input }
+  end
+  if relation.id == 5 then
+    -- the wing under the Torghast label, or words that stand alone (whole: the Overview's line leaves the label out)
+    local name, whole = Recollect.UI.UsedFor.TorghastRow(relation)
+    return { tab = "sources", what = words.what, kindLabel = words.kindLabel, id = relation.id, name = name, whole = whole }
+  end
+  return { tab = "sources", what = words.what or "activity", kindLabel = words.kindLabel, id = relation.id,
+    name = words.name }
+end
+
 -- Data format 13: the store, a promotion, a Trading Card Game card or a Recruit-A-Friend reward (the row's words only)
 local STORE_ROWS = {
   [1] = { kindLabel = "Shop", name = "The in-game shop" },
@@ -487,8 +516,9 @@ MAKERS.journalDrop = function(relation)
 end
 
 MAKERS.renownReward = function(relation)
-  return { tab = "sources", what = "faction", kindLabel = "Renown", id = relation.id, factionID = relation.id,
-    level = relation.level or 0 }
+  -- a covenant's renown (Task #517) keeps its covenant in place of a faction
+  return { tab = "sources", what = "faction", kindLabel = "Renown", id = relation.id,
+    factionID = not relation.covenant and relation.id or nil, covenant = relation.covenant, level = relation.level or 0 }
 end
 
 MAKERS.blackMarket = function(relation)
@@ -517,15 +547,49 @@ local function Push(job, row)
   list[#list + 1] = row
 end
 
+-- ThingKey(group, row): the key a row's thing is counted by, once however
+-- many rows name it (a thing at two sellers, a quest several codes name;
+-- Task #464), or nil for a row with no ID (each counted)
+function Data.ThingKey(group, row)
+  local id = row.id or row.questID or row.achievementID or row.itemID or row.npcID or row.objectID
+  if id == nil then return nil end
+  return ("%s:%s:%s"):format(group, tostring(row.what), tostring(id))
+end
+
+-- CraftCounted(row): whether a Crafting tab row is a thing the counts name.
+-- A reagent's recipes are counted by RecipeCount, and the "Your recipes" and
+-- "Alt's scan" index rows are notes about recipes, never recipes of their own
+-- (Task #384: the tab said 38 beside 36 recipes)
+function Data.CraftCounted(row) return row.kind ~= "reagentOf" and row.what ~= "index" end
+
+-- RecipeCount(rows): how many recipes a Crafting tab's rows name: the data's
+-- (its reagentOf rows), or the ones you know (the "Your recipes" rows' counts)
+-- when that is more; then the data's count and yours
+function Data.RecipeCount(rows)
+  local data, yours = 0, 0
+  for _, row in ipairs(rows) do
+    if row.kind == "reagentOf" then
+      data = data + 1
+    elseif row.kind == "index" and type(row.count) == "number" and row.count > 0 then
+      yours = yours + row.count
+    end
+  end
+  return math.max(data, yours), data, yours
+end
+
 -- TabCount(job, tabKey): the number a tab's label shows. The Crafting tab
--- counts recipes and products only, the number WHAT IT'S FOR and the reagent
--- summary name ("a reagent in 36 recipes"): its "Your recipes" and "Alt's scan"
--- index rows are notes about those recipes, never recipes of their own (Task
--- #384: the tab said 38 beside 36 recipes). Every other tab counts its rows.
+-- counts what SUMMARY's "Crafting with it" and "Work orders give" count:
+-- the recipes (RecipeCount) and each other thing once (CraftCounted rows by
+-- Data.ThingKey), so the Multicraft Matrix's 21 recipes you know and its
+-- combine read "Crafting (22)" under "Crafting with it: 22" (Task #517; it
+-- read "Crafting (1)", the recipes being index rows). The Buys tab counts
+-- each thing once, as SUMMARY's sentence and its Buys title do: it lists a
+-- row per seller group (Task #456), so the Trial of Style Token's 93 things
+-- read "Buys (102)" (Task #493). Every other tab counts its rows.
 -- Kept on the job and read again only when rows were added.
 function Data.TabCount(job, tabKey)
   local rows = job.tabs[tabKey]
-  if tabKey ~= "crafting" then return #rows end
+  if tabKey ~= "crafting" and tabKey ~= "buys" then return #rows end
   local cache = job.tabCounts
   if not cache then
     cache = {}
@@ -533,11 +597,30 @@ function Data.TabCount(job, tabKey)
   end
   local kept = cache[tabKey]
   if kept and kept.rows == #rows then return kept.count end
-  local count = 0
-  for _, row in ipairs(rows) do
-    if row.what ~= "index" then count = count + 1 end
-  end
+  local count = Data.CountOnce(tabKey, rows)
   cache[tabKey] = { rows = #rows, count = count }
+  return count
+end
+
+-- CountOnce(tabKey, rows): what TabCount counts, for any list of a tab's
+-- rows (the table's footer counts the rows a search or filter keeps the
+-- same way, Task #535: "102 shown" sat under "Buys (93)")
+function Data.CountOnce(tabKey, rows)
+  if tabKey ~= "crafting" and tabKey ~= "buys" then return #rows end
+  local count, seen = 0, {}
+  if tabKey == "crafting" then count = Data.RecipeCount(rows) end
+  for _, row in ipairs(rows) do
+    local key
+    if tabKey == "buys" then
+      key = Data.ThingKey("buys", row)
+    elseif Data.CraftCounted(row) then
+      key = Data.ThingKey(row.kind, row)
+    else
+      key = false
+    end
+    if key == nil or (key and not seen[key]) then count = count + 1 end
+    if key then seen[key] = true end
+  end
   return count
 end
 
@@ -775,6 +858,14 @@ local function AddExtras(job)
   for _, token in ipairs(Recollect.UI.UsedFor.TokensOf(itemID)) do
     Push(job, { tab = "sources", kind = "classToken", what = "item", kindLabel = "Class token", id = token.itemID,
       itemID = token.itemID, of = itemID, filterState = "none", tier = Parts().TIER_INFO })
+  end
+  -- what the garrison work orders it is the input of give (Task #521: the reverse of the rewards' L7 codes), each
+  -- with its own state as a container's content reads it (RESOLVE.workOrder)
+  for _, order in ipairs(Recollect.UI.UsedFor.WorkOrdersOf(itemID)) do
+    local row = { tab = "crafting", kind = "workOrder", what = "item", kindLabel = "Work order gives", id = order.itemID,
+      itemID = order.itemID, of = itemID }
+    Data.Resolve(row, owner, job.budget)
+    Push(job, row)
   end
   -- the mount or pet journal's own words, after the data's sources (live text, informational)
   local journalLabel, journalText = JournalSource(itemID)
@@ -1133,7 +1224,15 @@ end
 -- on the logged-in character's copy (UsedFor.parts.Renown, as the panel's
 -- line reads it); the faction's name, and its icon when the game gives one
 RESOLVE.renownReward = function(row, owner)
-  local state, name, now, data = Parts().Renown(row.factionID, row.level, owner.isViewer)
+  -- a covenant's (Task #517): its name and, on the logged-in character's copy, its renown while it is the active one
+  local state, name, now, data
+  if row.covenant then
+    state, name, now = Recollect.UI.UsedFor.CovenantRenown(row.covenant, row.level, owner.isViewer)
+    row.covenantName = name
+    name = name or "A Shadowlands covenant"
+  else
+    state, name, now, data = Parts().Renown(row.factionID, row.level, owner.isViewer)
+  end
   row.name = name
   local kit = data and data.textureKit
   if not row.icon and type(kit) == "string" and kit ~= "" and not Recollect.Utilities.IsSecret(kit) then
@@ -1348,6 +1447,12 @@ RESOLVE.holds = function(row, owner)
   end
   local state = thing.state
   Set(row, state, StateWords(what, state), CollectibleColor(state), FILTER_OF[state] or "none")
+end
+-- What a garrison work order gives (Task #521) reads as a container's content: gear its look, a collectible its
+-- collection, anything else how many you have; the Kind column keeps "Work order gives"
+RESOLVE.workOrder = function(row, owner)
+  RESOLVE.holds(row, owner)
+  row.kindLabel = "Work order gives"
 end
 RESOLVE.lure = HeldRow
 
@@ -1876,7 +1981,9 @@ end
 local ROW_ROLES = { ["Used at"] = "usedAt", ["Sold by"] = "soldBy", ["Drops from"] = "dropsFrom", ["Skinned from"] = "skinnedFrom",
   ["Takes it as payment"] = "payment", ["Found at"] = "found", Treasure = "opens", Spot = "spot",
   -- a G on a creature (data format 22): the pin says pickpocket or gather (Task #449)
-  ["Pickpocketed from"] = "gatheredBy", ["Gathered from"] = "gatheredBy" }
+  ["Pickpocketed from"] = "gatheredBy", ["Gathered from"] = "gatheredBy",
+  -- the NPC taking a garrison work order (data format 23's L7): the pin says why (Task #535)
+  ["Work order"] = "workOrder" }
 
 -- Where the row's thing is, whoever it is for (kept on the row)
 local function RawPlace(row)
@@ -1969,7 +2076,7 @@ function Data.Where(row)
     local encounter = Vendors().Encounter(row.encounterID)   -- its dungeon or raid
     return encounter and encounter.instance or nil
   end
-  if row.what == "faction" then return ("Renown %d"):format(row.level or 0) end
+  if row.what == "faction" then return ("Renown level %d"):format(row.level or 0) end
   local seller = Data.Seller(row)   -- a purchase's vendor, a journal's or the decor catalog's source
   if seller then return seller end
   local place = RawPlace(row)
@@ -2041,6 +2148,9 @@ function Data.Name(row)
   elseif what == "encounter" then
     local encounter = Vendors().Encounter(row.encounterID)
     name = encounter and encounter.name
+  elseif what == "faction" and row.covenant then
+    -- a covenant's renown has no faction (Task #517): its covenant's name, as RESOLVE.renownReward gives it
+    name = select(2, Recollect.UI.UsedFor.CovenantRenown(row.covenant, row.level, false)) or "A Shadowlands covenant"
   elseif what == "faction" then
     name = select(2, Parts().Renown(row.factionID, row.level, false))
   elseif what == "zone" then
@@ -2098,7 +2208,8 @@ local ICON_ATLAS = { quest = "QuestNormal", npc = "UI-HUD-MicroMenu-Communities-
   index = "Professions-Crafting-Orders-Icon", zone = "poi-worldmap", endeavor = "UI-HUD-MicroMenu-Housing-Mouseover",
   encounter = "UI-HUD-MicroMenu-AdventureGuide-Mouseover", faction = "UI-HUD-MicroMenu-AdventureGuide-Mouseover",
   blackMarket = "UI-HUD-MicroMenu-Shop-Mouseover", tradingPost = "UI-HUD-MicroMenu-Shop-Mouseover",
-  season = "UI-HUD-MicroMenu-AdventureGuide-Mouseover" }
+  season = "UI-HUD-MicroMenu-AdventureGuide-Mouseover", activity = "UI-HUD-MicroMenu-Groupfinder-Mouseover",
+  torghast = "UI-HUD-MicroMenu-AdventureGuide-Mouseover", patronOrder = "Professions-Crafting-Orders-Icon" }
 local FALLBACK_ICON = 134400
 
 -- Icon(row): a file ID, or an atlas name and true
@@ -2530,6 +2641,8 @@ end
 
 Data._test = {
   seams = seams,
+  -- every relation kind's row maker, for the kind filter's coverage test (Task #535)
+  MAKERS = MAKERS,
   -- Runs the queued jobs as frames would, until each is done or only
   -- waiting on the game (a pass that finishes none)
   RunAll = function()

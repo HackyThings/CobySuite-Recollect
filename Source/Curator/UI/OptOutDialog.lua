@@ -44,6 +44,8 @@ OptOut._test = { FindingsCount = FindingsCount }
 -- sent); the author hears L either way
 local function Finish(delete)
   if delete then
+    -- a collection still going holds findings about to be deleted: stop it first
+    if Curator.Sharing then pcall(Curator.Sharing.Cancel) end
     Curator.Main.ClearFindings()
     if Curator.Notes then Curator.Notes.Clear() end   -- flags, feedback and errors are findings too
     if Curator.History then Curator.History.Clear() end

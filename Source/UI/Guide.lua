@@ -86,7 +86,6 @@ local YOUR_CALL = "Your call: nothing Recollect checks needs it, and whether you
   .. "to you: something for pet battles, a token that only buys things you can still buy, an item only holiday or event "
   .. "NPCs take, an item for a secret whose reward you have and can earn again, or an item from an older expansion."
 local function YourCall() return Answer(YOUR_CALL, true) end
-Guide.YOUR_CALL = YOUR_CALL
 
 local SPYGLASS = ICONS .. "INV_Misc_Spyglass_02"
 local LIST = ICONS .. "INV_Misc_Note_02"

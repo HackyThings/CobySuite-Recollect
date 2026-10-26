@@ -39,17 +39,19 @@ It's an in-game item encyclopedia too. For nearly any item in the game, Recollec
 | **Just for fun / Your call** | An optional item, like a novelty or a pet treat. It's up to you. |
 | **Can't tell yet** | Recollect can't be sure, and tells you why and what would settle it. |
 
+The Recollect Audit and the audit panel name the finer verdict behind each answer: Needed, Use now and Useful mean keep it, Junk means sell it, Outdated means replaced, and Purpose done is probably done or likely safe to delete.
+
 Recollect never decides for you. When it thinks something is most likely safe to sell or delete, it says so with its reasons, and leaves the call to you.
 
 ## The item details window
 
 Everything Recollect knows about one item, in one place. Open it with **Alt+D**, or click a row in the Recollect Audit.
 
-- **What it's for:** what the item is and every use it has, each with where you stand.
+- **Summary:** what the item is and every use it has, each with where you stand.
 - **How to get more:** every way to get it, with the full price and anything you need first.
 - **Achievements** it counts toward, with progress bars.
 - **What you have** on this character and your others.
-- **Tabs** with sortable, searchable tables: what it buys, quests and achievements, crafting, where it comes from, what using it takes, and what's no longer available.
+- **Tabs** with sortable, searchable tables: what it buys, quests and achievements, what's inside it, crafting, where it comes from, what using it takes, and what's no longer available.
 - **The Secret tab** for any item that's part of one of the game's secrets.
 
 Every name is a real link: hover it, Shift-click it into chat, or Alt-click to open that item in the details window. Right-click any row to link it, preview it, set a waypoint or copy its name.
@@ -64,13 +66,13 @@ Waypoints go to TomTom when it's installed, otherwise to the game's own map pin.
 
 ## Settings
 
-Open them with `/rec settings`, a right-click on the minimap button, or Options > AddOns. You can choose which key shows the audit panel (Alt, Shift, Ctrl or always), which bags and banks the audit includes, your details and waypoint keys, and whether you'd like to hear when a newer version is out.
+Open them with `/rec settings`, or a right-click on the minimap button. You can choose which key shows the audit panel (Alt, Shift, Ctrl or always), which bags and banks the audit includes, your details and waypoint keys, and whether you'd like to hear when a newer version is out.
 
 ## Curator mode (optional)
 
 Want to help make Recollect better? Curator mode quietly notes where the game disagrees with Recollect's data while you play, and sends those notes to the author to check before anything changes. It's off by default and available in the Americas and Oceania region only.
 
-- It records game IDs and places, and a few details about your character such as class, level and zone. It never records names, chat, gold, or how many of anything you have.
+- It records game IDs and places, a few details about your character such as class, level and zone, any item it knows nothing about (including ones in your bags and banks), and Recollect's own errors. It never records names, chat, gold, or how many of anything you have.
 - Turn it on in `/rec settings` under **Curator**, which lists exactly what's recorded.
 - Join the **Recollect Curators** community with `/rec curator join`.
 - Use **Curator Flag** in the item details, or `/rec feedback`, to send your own notes.
@@ -86,7 +88,7 @@ Want to help make Recollect better? Curator mode quietly notes where the game di
 /rec addons         Every addon by Cobanyte, with CurseForge links
 /rec reset windows  Put every window back in its default place
 /rec curator        Open the curator dashboard
-/rec feedback       Send feedback to the author
+/rec feedback       Send feedback to the author (needs curator mode)
 /rec debug          Open the debug log
 /rec help           Show every command
 ```

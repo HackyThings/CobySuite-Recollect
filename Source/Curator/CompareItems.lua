@@ -123,8 +123,8 @@ function Compare.Skinned(source)
   return cast and Compare.SKINNING_SPELLS[cast] == true or false
 end
 
--- Pick Pocket, the spell a pickpocket's G code names (Loot.PICK_POCKET, the
--- pipeline's PICK_POCKET)
+-- Pick Pocket, the spell a pickpocket's G code names (Relations.PICK_POCKET,
+-- the pipeline's PICK_POCKET)
 Compare.PICK_POCKET = 921
 
 -- Whether the data ships an item as coming from one of the spells given
@@ -220,18 +220,6 @@ local function AddBossLoot(tally, itemID, encounters, owner)
     local journal = not code.gone and Host.EncounterOf(code.id)
     if journal and encounters[journal] then Count(tally, code, owner) end
   end
-end
-
--- Whether a live code of the item names it the loot of one of the journal
--- encounters given (encounters = { [journalID] = true }): a D<encounter>,
--- or a c<npc> of a boss the data maps (J, Host.EncounterOf) to one. With
--- owner (the observation's character, Context.OwnerOf) only a route that
--- serves it counts: true, nil when that can't be told, false otherwise (with
--- the codes a restriction leaves it out of, as Verdict gives them)
-function Compare.BossLoot(itemID, encounters, owner)
-  local tally = Tally()
-  AddBossLoot(tally, itemID, encounters, owner)
-  return Verdict(tally)
 end
 
 -- What a source's shipped codes may name it as, besides its own ID: for an
@@ -411,21 +399,6 @@ local function Obsolete(spell, schematic, set, ctx)
   return any
 end
 
--- Recipe(spell, schematic, ctx, mayAdd, shippedSet): schematic = { product,
--- quantity, reagents = { { itemIDs, count } } } (every required reagent slot,
--- Recipe.ReadSchematic). shippedSet = { reagents = { { item, count, gone } }
--- (every reagent code the data ships for the recipe), salvage (true, false,
--- or nil when the game's recipe info can't be read) }. A shipped recipe is
--- "confirmed" only when its product, every required slot's every item and
--- the whole shipped reagent set match: a missing alternative is an addition,
--- a count that differs a conflict, a shipped reagent no slot lists not seen
--- (Obsolete; Task #421). A salvage recipe's inputs are no schematic slot, so
--- only its product is compared; without the set or the recipe's info the
--- reagents can't be compared as a whole and an otherwise matching recipe is
--- "unjudged", never confirmed. Returns "confirmed", "addition", "conflict",
--- "notseen" or "unjudged"; mayAdd false (Recipe.MayAdd: a dummy or salvage
--- recipe) records nothing for an unshipped recipe and returns "skipped".
-
 -- Whether a shipped recipe's product is made by it only on routes no longer
 -- available: a y<recipe> code on the product, every one gone
 local function Dead(spell, product)
@@ -445,6 +418,22 @@ Compare.RecipeDead = Dead
 -- from the schematic Compare.Recipe just read, until Compare.Salvage takes them
 local ownSlots = {}
 
+-- Recipe(spell, schematic, ctx, mayAdd, shippedSet): schematic = { product,
+-- quantity, reagents = { { itemIDs, count } } } (every required reagent slot,
+-- Recipe.ReadSchematic). shippedSet = { reagents = { { item, count, gone } }
+-- (every reagent code the data ships for the recipe), salvage (true, false,
+-- or nil when the game's recipe info can't be read) }. A shipped recipe is
+-- "confirmed" only when its product, every required slot's every item and
+-- the whole shipped reagent set match: a missing alternative is an addition,
+-- a count that differs a conflict, a shipped reagent no slot lists not seen
+-- (Obsolete; Task #421). A salvage recipe's inputs are no schematic slot, so
+-- only its product is compared; without the set or the recipe's info the
+-- reagents can't be compared as a whole and an otherwise matching recipe is
+-- "unjudged", never confirmed. Returns "confirmed", "addition", "conflict",
+-- "notseen" or "unjudged"; mayAdd false (the recorder's rule, Recorders/
+-- Recipe.lua: the data lacks the recipe and the game's info says it is a
+-- dummy or a salvage recipe, or can't be read) records nothing for an
+-- unshipped recipe and returns "skipped".
 -- A shipped recipe whose product the data ships made by it only gone (Dead: no
 -- one can make it now) records nothing for its reagents: the window lists
 -- recipes nobody can learn (GetAllRecipeIDs), and the data ships such a
@@ -455,7 +444,7 @@ local ownSlots = {}
 function Compare.Recipe(spell, schematic, ctx, mayAdd, shippedSet)
   local observed = ("%dx%d"):format(schematic.product or 0, schematic.quantity or 0)
   local shipped = Host.Recipe(spell)
-  if not shipped and mayAdd == false then return "skipped" end   -- a dummy or salvage recipe (Recipe.MayAdd)
+  if not shipped and mayAdd == false then return "skipped" end   -- a dummy or salvage recipe, or an info that can't be read
   if not shipped then
     -- the recipe as one value when it fits a value's 200 characters, and each
     -- item a required slot accepts as its own reagent fact either way, so a

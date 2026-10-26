@@ -69,10 +69,14 @@ R.Register({
     local okApplies, applies = pcall(function()
       return Recollect.Facts.Relations.QuestApplies(ctx.stack.itemID, owner)[questID]
     end)
-    if okApplies and applies == "unavailable" then
+    -- a read that fails is Unknown, as every other failed read is (Task #535)
+    if not okApplies then
+      return R.Unknown("Starts " .. name .. "; whether it's for this character can't be read", nil, "unreadable")
+    end
+    if applies == "unavailable" then
       return R.Info("Starts " .. name .. ", which is no longer in the game")
     end
-    if okApplies and applies == "other" then
+    if applies == "other" then
       local named = {}
       for _, relation in ipairs(Recollect.Facts.Relations.For(ctx.stack.itemID)) do
         if QUEST_KINDS[relation.kind] and relation.id == questID then named[#named + 1] = relation end
@@ -80,7 +84,7 @@ R.Register({
       local mismatch = R.Restrictions(named, owner)
       return R.Unknown(("Starts %s, a quest for another %s"):format(name, R.KindWords(mismatch)))
     end
-    if okApplies and applies == "unknown" then
+    if applies == "unknown" then
       return R.Unknown("Starts " .. name .. "; whether it's for this character isn't recorded yet", nil, "character")
     end
 

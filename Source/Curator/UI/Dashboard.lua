@@ -430,7 +430,9 @@ local function Fingerprint()
   local n = 0
   for _ in pairs(db.awaiting) do n = n + 1 end
   return table.concat({ tostring(db.records), tostring(db.nextRev), tostring(db.nextID), tostring(#db.frozen), n,
-    tostring(notes.nextN), tostring(status and status.request), tostring(db.bytes) }, "|")
+    tostring(notes.nextN), tostring(status and status.request), tostring(db.bytes),
+    -- a pull session's blocks (Task #519): its end, marked or dropped, changes the rows
+    tostring(status and status.pull and status.pull.blocks) }, "|")
 end
 
 -- The filter menu's entries: { header } titles, then keys "<set>:<key>"
@@ -464,6 +466,7 @@ local function SetFilter(key, on)
     local set, value = key:match("^(%a+):(.+)$")
     if set and W.filters[set] then W.filters[set][value] = on or nil end
   end
+  W.viewVersion = (W.viewVersion or 0) + 1
   Window.PaintFindings(false)
 end
 
@@ -492,9 +495,17 @@ function Window.PaintFindings(rebuild)
   if rebuild or not W.allRows or (W.rowsFor ~= stamp and due) then
     W.allRows, W.rowsFor, W.builtAt = Dashboard.FindingRows(), stamp, GetTime()
   end
-  local rows = Dashboard.Filter(W.allRows, W.filters, W.search)
-  Dashboard.Sort(rows, W.sort.key, W.sort.ascending, Dashboard.FINDING_COLUMNS)
-  W.findings:SetRows(rows)
+  -- filtered and sorted again only when the rows, the filters, the search or
+  -- the sort changed (each bumps W.viewVersion), or after L.REBUILD seconds:
+  -- the search and the What column read names the game loads over time
+  local now = GetTime()
+  local rows = W.viewRows
+  if not rows or W.viewOf ~= W.allRows or W.viewIs ~= W.viewVersion or now - (W.viewAt or 0) >= L.REBUILD then
+    rows = Dashboard.Filter(W.allRows, W.filters, W.search)
+    Dashboard.Sort(rows, W.sort.key, W.sort.ascending, Dashboard.FINDING_COLUMNS)
+    W.viewRows, W.viewOf, W.viewIs, W.viewAt = rows, W.allRows, W.viewVersion, now
+    W.findings:SetRows(rows)
+  end
   local waiting = Dashboard.Waiting()
   W.findingsSummary:SetText(("%d of %d shown; %d waiting to be sent. Hover a row for all of it."):format(#rows,
     #W.allRows, waiting.total))
@@ -507,11 +518,16 @@ end
 local function BuildFindings(page)
   W.searchBox = CobySuite_Recollect.UI.CreateSearchBox(page, { name = NAME .. "Search", width = 220,
     point = { "TOPLEFT", page, "TOPLEFT", 6, 0 }, placeholder = "Search names, types or IDs",
-    onSearch = function(text) W.search = text or "" Window.PaintFindings(false) end })
+    onSearch = function(text)
+      W.search = text or ""
+      W.viewVersion = (W.viewVersion or 0) + 1
+      Window.PaintFindings(false)
+    end })
   W.filterButton = CobySuite_Recollect.UI.CreateFilterButton(page, { name = NAME .. "Filter",
     point = { "LEFT", W.searchBox, "RIGHT", 8, 0 }, defs = FilterDefs(), isChecked = FilterChecked, setChecked = SetFilter,
     onClear = function()
       W.filters = { kind = {}, group = {}, state = {} }
+      W.viewVersion = (W.viewVersion or 0) + 1
       Window.PaintFindings(false)
     end,
     tooltipTitle = "Filter", tooltipIdle = "Show only some kinds, types or states.",
@@ -528,6 +544,7 @@ local function BuildFindings(page)
     columns = Dashboard.FINDING_COLUMNS, sortKey = W.sort.key, ascending = W.sort.ascending,
     onSort = function(key, ascending)
       W.sort = { key = key, ascending = ascending }
+      W.viewVersion = (W.viewVersion or 0) + 1
       Window.PaintFindings(false)
     end,
     onRowEnter = function(frame, row) ShowTip(frame, Dashboard.FindingTooltip(row)) end })
@@ -688,14 +705,21 @@ local function Try(what, fn, ...)
   if not ok then Host.Log("Curator dashboard: painting %s failed: %s", what, tostring(err)) end
 end
 
-function Window.Refresh(rebuild)
-  if not W.window or not W.window:IsShown() then return end
+local function RefreshShown(rebuild)
   if W.window.TitleText then W.window.TitleText:SetText(Window.Title()) end
   for _, def in ipairs(TABS) do W.tabs:SetBadge(def.key, TabBadge(def.key)) end
   Try("the footer", PaintFooter)
   Try("the Overview", Window.PaintOverview)
   Try("the Findings", Window.PaintFindings, rebuild)
   Try("the History", Window.PaintHistory)
+end
+
+-- the title, the tab badge, the Overview and the Findings all ask what is
+-- waiting: worked out once for the refresh
+function Window.Refresh(rebuild)
+  if not W.window or not W.window:IsShown() then return end
+  local ok, err = pcall(Dashboard.WithWaiting, RefreshShown, rebuild)
+  if not ok then Host.Log("Curator dashboard: refresh failed: %s", tostring(err)) end
 end
 
 function Window.SetTab(key)

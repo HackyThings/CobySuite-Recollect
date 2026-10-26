@@ -121,20 +121,6 @@ function Recipe.ReadSchematic(recipeID)
   return out
 end
 
--- Whether a recipe the shipped data lacks may be recorded as an addition:
--- not a dummy recipe or a salvage recipe (TradeSkillRecipeInfo's
--- isDummyRecipe and isSalvageRecipe). A salvage recipe's schematic names a
--- placeholder product and none of its inputs, which are read apart (the
--- 2026-09-28 pull: Milling, 382994, "5 Milling" from nothing). An info that
--- can't be read records nothing. The recipes the profession API lists but
--- nobody can learn look like any other here; /recollect-data drops those
--- AllTheThings files under Never Implemented (never_recipe_drop).
-function Recipe.MayAdd(recipeID)
-  local info = Recipe.Info(recipeID)
-  if not info then return false end
-  return info.isDummyRecipe ~= true and info.isSalvageRecipe ~= true
-end
-
 -- A recipe's TradeSkillRecipeInfo, or nil when it can't be read or is secret
 function Recipe.Info(recipeID)
   local ok, info = pcall(Recipe.seams.RecipeInfo, recipeID)

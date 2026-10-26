@@ -42,6 +42,7 @@ Bags.seams = {
 local last = nil          -- the bags' counts at the last read compared (none in combat)
 local held = nil          -- the counts at the last good read, kept through combat
 local casts = {}          -- [spellID] = when the player last cast it (seams.Clock)
+local castMemo = nil      -- { spell, items } while a cast's listeners run: ItemsForSpell is found once
 local lastCast = nil      -- { spellID, at }: the most recent cast
 local spellOf = {}        -- [itemID] = its Use spell, or false for none
 local subscribers = {}    -- { fn(before, after) }
@@ -95,11 +96,16 @@ end
 -- subscriber's before: held is already the read after the change, review
 -- CUR-02)
 function Bags.ItemsForSpell(spellID, totals)
+  -- while one cast's listeners run, the list is found once and shared (the
+  -- recorders each ask; they only read it)
+  local memo = not totals and castMemo
+  if memo and memo.spell == spellID and memo.items then return memo.items end
   local out = {}
   for itemID in pairs(totals or held or {}) do
     if Bags.ItemSpell(itemID) == spellID then out[#out + 1] = itemID end
   end
   table.sort(out)
+  if memo and memo.spell == spellID then memo.items = out end
   return out
 end
 
@@ -114,10 +120,13 @@ function Bags.OnCast(unit, castGUID, spellID)
   local now = Bags.seams.Clock()
   casts[spellID] = now
   lastCast = { spellID = spellID, at = now }
+  local outer = castMemo
+  castMemo = { spell = spellID }
   for _, fn in ipairs(castListeners) do
     local ok, err = pcall(fn, spellID, castGUID)
     if not ok then Host.Log("Cast listener failed: %s", tostring(err)) end
   end
+  castMemo = outer
 end
 
 -- BuildChanges(before, after): the items gone down and gone up, each

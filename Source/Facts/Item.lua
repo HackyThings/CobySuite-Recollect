@@ -282,13 +282,6 @@ function Item.Expansion(facts, itemID)
   return nil
 end
 
--- Age(facts, itemID, current): how old the item is against the current
--- expansion, for a check that judges age, then Expansion's three values:
---   "older"      both sources place it before current (the later one is
---                older too)
---   "current"    the game's expansionID is current (or later)
---   "disagree"   the game says older, the added patch says current
---   nil          the game's expansionID or current can't be read
 -- The lowest item ID of each expansion's items (the data build's own
 -- FIRST_ITEM_ID, about the 1st percentile of the dump's labels; keep the two
 -- alike). An item numbered below the first ID of the expansion before the
@@ -296,6 +289,13 @@ end
 Item.FIRST_ITEM_ID = { [1] = 20000, [2] = 33000, [3] = 48000, [4] = 72000, [5] = 106000, [6] = 121000,
   [7] = 151000, [8] = 171000, [9] = 190000, [10] = 210000 }
 
+-- Age(facts, itemID, current): how old the item is against the current
+-- expansion, for a check that judges age, then Expansion's three values:
+--   "older"      both sources place it before current (the later one is
+--                older too)
+--   "current"    the game's expansionID is current (or later)
+--   "disagree"   the game says older, the added patch says current
+--   nil          the game's expansionID or current can't be read
 --   "older", nil, "unnamed"   the game says Classic for a later item that
 --                             names no expansion (Expansion's nil), whose ID
 --                             lies a whole expansion before the current one

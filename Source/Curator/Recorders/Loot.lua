@@ -213,8 +213,8 @@ local function ReadSlot(window, slot, fishingMap)
   end
 end
 
--- SoleObject(): the object ID when every slot of the open window read its
--- sources and every source named is one and the same GameObject, else nil
+-- SoleObject(): the object ID and its GUID when every slot of the open window
+-- read its sources and every source named is one and the same GameObject, else nil
 -- (a corpse, a container, several sources, a source that can't be read)
 function Loot.SoleObject()
   local guid
@@ -230,20 +230,20 @@ function Loot.SoleObject()
   end
   local kind, id = GuidParts(guid)
   if kind ~= "GameObject" or not Bags.PositiveID(id) then return nil end
-  return id
+  return id, guid
 end
 
 -- ObjectSighting(): the open window's object and where the player stands, as
--- { object, mapID, x, y }, when the window is one object's alone and not a
--- gathering node's; else nil
+-- { object, guid, mapID, x, y }, when the window is one object's alone and
+-- not a gathering node's; else nil
 local function ObjectSighting()
-  local object = Loot.SoleObject()
+  local object, guid = Loot.SoleObject()
   if not object then return nil end
   local cast = Bags.RecentCast()
   if cast and Loot.GATHERING_SPELLS[cast] then return nil end
   local mapID, x, y = Curator.Recorders.NpcPosition.Here()
   if not mapID then return nil end
-  return { object = object, mapID = mapID, x = x, y = y }
+  return { object = object, guid = guid, mapID = mapID, x = x, y = y }
 end
 
 -- A map's type and parent, or nil when either can't be read
@@ -290,7 +290,12 @@ function Loot.Read()
     Curator.Main.Defer(function()
       window.zones = Loot.ZoneMaps(window.map)
       Curator.Compare.Loot(window, ctx)
-      if sighting then Curator.Compare.ObjectPosition(sighting.object, sighting.mapID, sighting.x, sighting.y, ctx) end
+      if sighting then
+        -- the object's own loot recorded as new gives its place too (Task #500)
+        local own = window.sources[sighting.guid]
+        local found = own ~= nil and Curator.Compare.ObjectLootAdded(sighting.object, own.items)
+        Curator.Compare.ObjectPosition(sighting.object, sighting.mapID, sighting.x, sighting.y, ctx, found)
+      end
     end)
   end
   return true

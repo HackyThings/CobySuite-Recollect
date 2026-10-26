@@ -206,7 +206,15 @@ function Snapshots.CaptureBags()
 end
 
 ScheduleBagRetry = function()
-  if bagRetries >= MAX_RETRIES then return end
+  if bagRetries >= MAX_RETRIES then
+    -- the stored bags stay as they were until the next bag event reads them;
+    -- said once, until a complete read resets the count
+    if bagRetries == MAX_RETRIES then
+      Recollect.Debug.Log("INVENTORY", "Bags still read incomplete after %d retries; the stored snapshot stays", MAX_RETRIES)
+      bagRetries = MAX_RETRIES + 1
+    end
+    return
+  end
   bagRetries = bagRetries + 1
   seams.After(RETRY_DELAY, function() Snapshots.CaptureBags() end)
 end
@@ -280,12 +288,24 @@ function Snapshots.CaptureBank(only)
   -- a good read pays what that tab owed; nothing else does
   for _, bagID in ipairs(captured) do owed[bagID] = nil end
   if #captured > 0 then seams.Fire(Recollect.Events.SnapshotCaptured, captured) end
+  if not only then
+    Recollect.Debug.Log("INVENTORY", "Bank captured: %d tabs stored%s", #captured,
+      (incompleteBank or incompleteWarband) and ", some read incomplete" or "")
+  end
   seams.Fire(Recollect.Events.InventoryChanged, "bank")
   return true, captured
 end
 
 ScheduleBankRetry = function()
-  if bankRetries >= MAX_RETRIES then return end
+  if bankRetries >= MAX_RETRIES then
+    -- the tabs keep their stored snapshots (and what they owe) until the next
+    -- bank event; said once, until a complete read resets the count
+    if bankRetries == MAX_RETRIES then
+      Recollect.Debug.Log("INVENTORY", "Bank still read incomplete after %d retries; the stored tabs stay", MAX_RETRIES)
+      bankRetries = MAX_RETRIES + 1
+    end
+    return
+  end
   bankRetries = bankRetries + 1
   seams.After(RETRY_DELAY, function()
     if bankOpen then Snapshots.CaptureBank() end

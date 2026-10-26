@@ -13,7 +13,8 @@
 -- { steps } }, a step being { kind = "quest", questID, of } (of is the item
 -- followed; the quest is one it is used in, is an objective of, or starts,
 -- and the quest's rewards are the ends), { kind = "makes", itemID,
--- relation } or { kind = "buys", itemID, count, relation }, and since Task
+-- relation } or { kind = "buys", itemID, count, relation, of } (of the item
+-- that buys it), and since Task
 -- #438 { kind = "opens", objectID, of, relation } (a key's object: each
 -- item the object holds, Facts.Vendors.Object's contents, is an end) and
 -- { kind = "holds", container, relation } (a container item's H codes: each
@@ -155,7 +156,7 @@ Follow = function(itemID, depth, via, visited, out)
       if relation.thing ~= "" then
         out.ends[#out.ends + 1] = { thing = relation, via = via }
       elseif depth < MAX_DEPTH and not visited[relation.id] then
-        local step = { kind = "buys", itemID = relation.id, count = relation.count, relation = relation }
+        local step = { kind = "buys", itemID = relation.id, count = relation.count, relation = relation, of = itemID }
         Follow(relation.id, depth + 1, Copy(via, step), visited, out)
       end
     elseif kind == "opens" and IsPositiveID(relation.id) then
@@ -398,9 +399,10 @@ end
 
 -- Words(entry, owner, thing, quests): "Phoenix Wishwing, a pet you don't
 -- have, through "Tale of the Phoenix" (not done)"; "..., by buying Phoenix
--- Ash Talisman with 1"; "Ancient Amani Mask, a toy you don't have, by
--- making Diver's Key, then through a treasure in Zul'Aman (65.4, 5.6) (not
--- looted yet)"
+-- Ash Talisman for <its price>", the price worded by TradeWords so it names
+-- what it counts (Task #535: "with 2" left the 2 unnamed); "Ancient Amani
+-- Mask, a toy you don't have, by making Diver's Key, then through a
+-- treasure in Zul'Aman (65.4, 5.6) (not looted yet)"
 function Chains.Words(entry, owner, thing, quests)
   owner = owner or Recollect.Verdicts.Rows.Owner()
   local text = Chains.ThingWords(thing)
@@ -412,7 +414,9 @@ function Chains.Words(entry, owner, thing, quests)
     elseif step.kind == "makes" then
       steps[#steps + 1] = "by making " .. ItemName(step.itemID)
     elseif step.kind == "buys" then
-      steps[#steps + 1] = ("by buying %s with %s"):format(ItemName(step.itemID), Count(step.count or 1))
+      local price = step.relation and Chains.TradeWords(step.relation, step.of) or ""
+      if price == "" then price = ("%s of this item"):format(Count(step.count or 1)) end
+      steps[#steps + 1] = ("by buying %s for %s"):format(ItemName(step.itemID), price)
     elseif step.kind == "opens" then
       steps[#steps + 1] = "through " .. Chains.TreasureWords(step.objectID, quests and quests["o" .. step.objectID])
     elseif step.kind == "holds" then

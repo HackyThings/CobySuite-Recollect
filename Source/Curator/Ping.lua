@@ -344,7 +344,8 @@ end
 -- One valid message of every type in its whole shape, as protocol 2's
 -- decoder reads them exactly (Protocol.SHAPES): { to, fields }. Placeholder
 -- fields would fail every type's field checks. Task #419's forms: an R
--- ending in the codecs this client can send, a Q naming a codec, an S
+-- ending in the codecs this client can send, a Q naming a codec (and, Task
+-- #519, whether it starts a pull), an S
 -- carrying the CBOR's size before compression
 local FORMAT_SAMPLES = {
   H = { "ALL", "0123456789ab", "2", "", "", "", "" },
@@ -352,7 +353,7 @@ local FORMAT_SAMPLES = {
     "bz" },
   O = { "AUTHOR", "abcdef0123456789", "0.0.3", "2026.09.30.4", "8", "2" },
   L = { "AUTHOR", "abcdef0123456789" },
-  Q = { "curator", "q1000abcd", "0", "s1.1000", "0", "0", "z" },
+  Q = { "curator", "q1000abcd", "0", "s1.1000", "0", "0", "z", "1" },
   S = { "AUTHOR", "q1000abcd", "1", "100", "", "records:1,confirms:0,notes:0,more:0", "4096" },
   D = { "AUTHOR", "q1000abcd", "1", "QUJD" },
   -- a binary data part (Task #419): any byte but NUL, the separator too
@@ -365,13 +366,14 @@ local FORMAT_SAMPLES = {
 
 -- The shorter forms older clients still send, which the decoder reads too
 -- (SHAPES' older): an R of 14 fields (before Task #419) and of 12 (before
--- Task #299), and a Q and an S of 5 (a plain pull, as before Task #419)
+-- Task #299), a Q of 6 (to a curator without the pull-session cap, Task
+-- #519), and a Q and an S of 5 (a plain pull, as before Task #419)
 local FORMAT_OLDER = {
   R = {
     { "AUTHOR", "0123456789ab", "abcdef0123456789", "0.0.3", "2026.09.30.4", "8", "2", "", "on", "idle", "0", "0", "", "none", "" },
     { "AUTHOR", "0123456789ab", "abcdef0123456789", "0.0.3", "2026.09.30.4", "8", "2", "", "on", "idle", "0", "0", "" },
   },
-  Q = { { "curator", "q1000abcd", "0", "s1.1000", "0", "0" } },
+  Q = { { "curator", "q1000abcd", "0", "s1.1000", "0", "0", "z" }, { "curator", "q1000abcd", "0", "s1.1000", "0", "0" } },
   S = { { "AUTHOR", "q1000abcd", "1", "100", "", "records:1,confirms:0,notes:0,more:0" } },
 }
 Ping._test = { FORMAT_SAMPLES = FORMAT_SAMPLES, FORMAT_OLDER = FORMAT_OLDER }

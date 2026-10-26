@@ -204,11 +204,20 @@ function Verdicts.Settle(ctx, purposes)
   end
 end
 
+-- The check and item pairs whose failure was warned about this session: a
+-- redraw evaluates every row again (about 5 times a second for a hovered
+-- tooltip), so one failure is warned once, not at every redraw (Task #535)
+local warned = {}
+
 -- One check on ctx, its result added to purposes (an error counts as Unknown)
 function Verdicts.RunCheck(check, ctx, purposes)
   local ok, result = pcall(check.Evaluate, ctx)
   if not ok then
-    Recollect.Debug.Warn("PURPOSE", "%s check failed on item %s: %s", check.key, tostring(ctx.stack.itemID), tostring(result))
+    local key = tostring(check.key) .. ":" .. tostring(ctx.stack.itemID)
+    if not warned[key] then
+      warned[key] = true
+      Recollect.Debug.Warn("PURPOSE", "%s check failed on item %s: %s", check.key, tostring(ctx.stack.itemID), tostring(result))
+    end
     result = R.Unknown(check.label .. "; the check failed", nil, "unreadable")
   end
   if result then

@@ -114,15 +114,15 @@ end
 -- Text
 -------------------------------------------------------------------------------
 -- CleanText(text, limit): the player's words as they travel: color codes,
--- textures and atlases gone, a link reduced to its text, control characters
--- other than line breaks dropped, runs of blank lines folded, trimmed, then
+-- textures and atlases gone, a link reduced to its text, tabs turned into
+-- spaces, other control characters except line breaks dropped, runs of blank lines folded, trimmed, then
 -- cut to limit characters (never inside a character)
 function Notes.CleanText(text, limit)
   if type(text) ~= "string" or Host.IsSecret(text) then return "" end
   local s = CobySuite_Recollect.Utilities.StripColors(text)
   s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|K.-|k", "")
   s = s:gsub("||", "|"):gsub("|", "")
-  s = s:gsub("\r\n?", "\n"):gsub("[%z\1-\9\11-\31\127]", "")
+  s = s:gsub("\r\n?", "\n"):gsub("\t", " "):gsub("[%z\1-\8\11-\31\127]", "")
   s = s:gsub("[ \t]+\n", "\n"):gsub("\n\n\n+", "\n\n")
   s = s:match("^%s*(.-)%s*$") or ""
   if limit and CobySuite_Recollect.Utilities.Utf8Length(s) > limit then
@@ -340,7 +340,7 @@ local function SetState(notes, keys, from, to, request)
     if keys[key] == entry.rev and (from == nil or entry.state == from) then
       entry.state, entry.request = to, request
       -- when the author saved it (the flag window says so; `at` is when it was written)
-      if to == "delivered" then entry.deliveredAt = GetServerTime() end
+      if to == "delivered" then entry.deliveredAt = Now() end
       changed = true
     end
   end)

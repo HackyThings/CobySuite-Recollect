@@ -182,6 +182,28 @@ local function WornLevel(client, equipLoc)
   return lowest, empty
 end
 
+-- WornLevel kept for the frame, by equip location: a redraw evaluates every
+-- gear row in one frame (GetTime is the frame's time), and each worn slot
+-- costs two reads. Read again when a suite scripts other seams.
+local wornRead = {}
+local function WornLevelThisFrame(client, equipLoc)
+  local okNow, now = Try(client.GetTime)
+  if equipLoc == nil or not okNow or not IsFiniteNumber(now) then return WornLevel(client, equipLoc) end
+  local c = wornRead
+  if c.at ~= now or c.level ~= client.GetEquippedItemLevel or c.loc ~= client.GetEquippedEquipLoc
+    or c.dual ~= client.CanDualWield then
+    c = { at = now, level = client.GetEquippedItemLevel, loc = client.GetEquippedEquipLoc, dual = client.CanDualWield,
+      byLoc = {} }
+    wornRead = c
+  end
+  local kept = c.byLoc[equipLoc]
+  if not kept then
+    kept = { WornLevel(client, equipLoc) }   -- { lowest, empty }, either nil
+    c.byLoc[equipLoc] = kept
+  end
+  return kept[1], kept[2]
+end
+
 -- The player's equipment sets as item ID -> set names, or false when a set
 -- can't be read. GetItemIDs is keyed by equipment slot, with 0 for an empty
 -- slot, 1 an ignored one and -1 a missing item (EQUIPMENT_SET_* in
@@ -229,10 +251,22 @@ end
 
 Gear.SetsHolding = SetsHolding
 
+-- Data changed (InventoryChanged follows PLAYER_EQUIPMENT_CHANGED): the worn
+-- levels and sets kept for this frame are read again
+local listener = {}
+function listener:ReceiveEvent()
+  wornRead = {}
+  setsRead = {}
+end
+Recollect.EventBus:Register(listener, { Recollect.Events.InventoryChanged })
+
 Gear._test = {
   -- Forget the sets read this frame (a test that changes its scripted sets
   -- without replacing the seams)
   ForgetEquipmentSets = function() setsRead = {} end,
+  -- Forget the worn levels read this frame (a test that changes what is
+  -- worn without replacing the seams)
+  ForgetWorn = function() wornRead = {} end,
 }
 
 local APPEARANCE_TEXT = {
@@ -320,7 +354,7 @@ R.Register({
     if state == "missing" then return R.Result(V.NEEDED, "Its appearance isn't in your collection yet") end
     if not Ready.Equipment() then return R.Unknown(APPEARANCE_TEXT[state] .. "; your equipped items can't be read yet") end
     local level = ItemLevel(client, ctx)
-    local worn, emptySlot = WornLevel(client, equipLoc)
+    local worn, emptySlot = WornLevelThisFrame(client, equipLoc)
     if not level then return R.Unknown(APPEARANCE_TEXT[state] .. "; its item level can't be read") end
     if not worn then return R.Unknown(APPEARANCE_TEXT[state] .. "; nothing you wear in that slot to compare") end
     if level < worn then return Below(ctx, client, state, level, worn, emptySlot) end

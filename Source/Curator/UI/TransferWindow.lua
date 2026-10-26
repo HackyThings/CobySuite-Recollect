@@ -35,9 +35,17 @@ function TransferWindow.Text()
   end
   local status = Sharing.Status()
   if not status then return "No curator collection is running.", false end
-  local text = ("Sending your curator findings: %d of %d parts (%d KB)."):format(math.min(status.sent, status.total),
-    status.total, math.max(1, math.ceil(status.bytes / 1024)))
-  if status.waitingK then text = "All parts sent; waiting for the author's client to confirm." end
+  local text
+  local pull = status.pull
+  if pull then
+    -- one pull of several blocks reads as one (Task #519)
+    text = ("Sending your curator findings: %d of %d sent."):format(math.min(pull.done, pull.total), pull.total)
+    if pull.between then text = text .. " Waiting for the author to ask for the next part." end
+  else
+    text = ("Sending your curator findings: %d of %d parts (%d KB)."):format(math.min(status.sent, status.total),
+      status.total, math.max(1, math.ceil(status.bytes / 1024)))
+    if status.waitingK then text = "All parts sent; waiting for the author's client to confirm." end
+  end
   if status.paused then text = text .. " Paused while the game blocks addon messages here." end
   return text, false
 end

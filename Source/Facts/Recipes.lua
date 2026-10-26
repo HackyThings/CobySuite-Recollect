@@ -219,10 +219,27 @@ function Recipes.Scan()
   Step(scan)
 end
 
--- The crafting professions this character has: { [skillLine] = name } or nil
+-- PROFESSIONS_WAIT and waitingForProfessions: see OwnsSkillLine below (Task
+-- #337), declared here for CraftingProfessions too
+local PROFESSIONS_WAIT = 2
+-- True from login (the client says it is not logged in while the addon loads)
+-- until the wait ends; an addon loaded into a running session, and a client
+-- that can't say, never wait
+local waitingForProfessions = false
+do
+  local ok, loggedIn = pcall(function() return IsLoggedIn() end)
+  waitingForProfessions = ok and loggedIn == false
+end
+
+-- The crafting professions this character has: { [skillLine] = name } or nil.
+-- nil too while the list may not have loaded yet (no profession in any slot
+-- before the login wait ends), never "has none", as OwnsSkillLine reads it
+-- (Task #535: the reagent check said "this character has no crafting
+-- profession" for about 2 seconds after login)
 local function CraftingProfessions()
   local ok, a, b, _, _, cooking = Try(seams.Professions)
   if not ok then return nil end
+  if a == nil and b == nil and cooking == nil and waitingForProfessions then return nil end
   local list = {}
   for _, index in pairs({ a, b, cooking }) do
     local okInfo, name, _, _, _, _, _, skillLine = Try(seams.ProfessionInfo, index)
@@ -301,16 +318,8 @@ end
 -- waits for), an answer with no profession in any slot may only be the list
 -- not loaded yet, and reads nil (unknown), never "doesn't have". A list with
 -- any profession in it is taken as loaded at once; when the wait ends the
--- open windows read again (InventoryChanged "professions").
-local PROFESSIONS_WAIT = 2
--- True from login (the client says it is not logged in while the addon loads)
--- until the wait ends; an addon loaded into a running session, and a client
--- that can't say, never wait
-local waitingForProfessions = false
-do
-  local ok, loggedIn = pcall(function() return IsLoggedIn() end)
-  waitingForProfessions = ok and loggedIn == false
-end
+-- open windows read again (InventoryChanged "professions"). PROFESSIONS_WAIT
+-- and waitingForProfessions are declared above CraftingProfessions.
 
 function Recipes.OwnsSkillLine(skillLine)
   if not Recollect.Utilities.IsPositiveID(skillLine) then return nil end

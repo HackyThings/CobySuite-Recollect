@@ -335,8 +335,15 @@ R.Register({
     local tag = Season.Of(ctx)
     if not tag then return nil end
     if tag.state == "current" then return nil end
-    -- its collection check answers (rule 24), an older expansion's tag included
-    if R.CollectionItem(ctx) == true then return nil end
+    -- its collection check answers (rule 24), an older expansion's tag
+    -- included; when whether it is one can't be read, nothing here is
+    -- Outdated (rule 2, Task #535)
+    local collection = R.CollectionItem(ctx)
+    if collection == true then return nil end
+    if collection == "unreadable" then
+      return R.Unknown(("From %s Season %d; whether it's a toy, mount or pet can't be read"):format(tag.name, tag.number),
+        nil, "unreadable")
+    end
     if tag.state == "older" then
       return R.Result(V.OUTDATED, ("From %s Season %d, a season of an older expansion"):format(tag.name, tag.number))
     end

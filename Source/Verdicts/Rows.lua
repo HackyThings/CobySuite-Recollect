@@ -10,7 +10,8 @@
 -- snapshot row uses the tooltip facts captured with it, except that captured
 -- facts with no Use line, for an item that has a spell, give way to the
 -- item's link tooltip once that has the line: the line comes with the
--- spell's data, which can arrive after the capture (contract rule 14).
+-- spell's data, which can arrive after the capture (contract rule 14). A
+-- slot captured with no tooltip at all reads the link's.
 --
 -- Other characters' stored bags and banks (the list's "other characters"
 -- option) are listed read-only, as of their capture (contract rule 30): only
@@ -104,12 +105,15 @@ end
 
 -- A snapshot's tooltip facts. Captured with no Use line for an item that has
 -- a spell, they may predate the spell's data (contract rule 14): the item's
--- link tooltip is used instead once it shows the line.
-local function StoredTooltip(stack, facts)
+-- link tooltip is used instead once it shows the line. None captured (a
+-- slot whose tooltip read failed) reads the link's, so the row isn't left
+-- with no tooltip for good (Task #535). LinkTooltip is the ctx's, read once.
+local function StoredTooltip(stack, facts, LinkTooltip)
   local tip = stack.tooltip
-  if type(tip) ~= "table" or type(tip.useText) == "string" then return tip end
+  if type(tip) ~= "table" then return LinkTooltip() end
+  if type(tip.useText) == "string" then return tip end
   if not (facts and facts.hasSpell == true) then return tip end
-  local fromLink = Recollect.Facts.Tooltip.FromLink(stack.link)
+  local fromLink = LinkTooltip()
   if fromLink and type(fromLink.useText) == "string" then return fromLink end
   return tip
 end
@@ -119,9 +123,9 @@ end
 -- decor counts) read now from the item's link, and the logged-in
 -- character's faction, since the link tooltip is read by it
 local DYNAMIC = { "known", "petCollected", "petLimit", "decorOwned", "decorBonus" }
-local function OtherTooltip(stack, facts)
-  local stored = StoredTooltip(stack, facts)
-  local fromLink = Recollect.Facts.Tooltip.FromLink(stack.link)
+local function OtherTooltip(stack, facts, LinkTooltip)
+  local stored = type(stack.tooltip) == "table" and StoredTooltip(stack, facts, LinkTooltip) or nil
+  local fromLink = LinkTooltip()
   local okF, faction = Try(seams.FactionGroup)
   local viewerFaction = okF and Registry.FactionIndex(faction) or nil
   if not stored then
@@ -136,6 +140,22 @@ local function OtherTooltip(stack, facts)
   return merged
 end
 
+-- The owners Rows.Build reads once for all its rows (the logged-in
+-- character's takes five reads), by stored character and VIEWER; nil
+-- outside a build, so a lone evaluation reads its owner fresh
+local buildOwners = nil
+local VIEWER = {}
+local function OwnerOf(other)
+  if not buildOwners then return Rows.Owner(other) end
+  local key = other or VIEWER
+  local owner = buildOwners[key]
+  if not owner then
+    owner = Rows.Owner(other)
+    buildOwners[key] = owner
+  end
+  return owner
+end
+
 -- ContextFor(stack, kind, bagID, slot, live, other): the ctx a purpose check
 -- reads; other = { guid, name, faction, class, race } for another
 -- character's stored copy
@@ -143,7 +163,7 @@ function Rows.ContextFor(stack, kind, bagID, slot, live, other)
   local facts, why = Recollect.Facts.Item.Get(stack.itemID)
   -- Another character's faction is the snapshot's alone: one that names
   -- neither Horde nor Alliance ("Neutral", or none stored) stays nil
-  local owner = Rows.Owner(other)
+  local owner = OwnerOf(other)
   local ctx = {
     stack = stack, facts = facts, factsReason = why,
     kind = kind, live = live and true or false, bagID = bagID, slot = slot,
@@ -151,13 +171,23 @@ function Rows.ContextFor(stack, kind, bagID, slot, live, other)
     owner = owner,
     otherCharacter = other and other.name or nil,
   }
+  -- the item's link tooltip, read at most once for this evaluation (the
+  -- stored row's tooltip and the Recipe check share it; never kept past it)
+  local linkRead, linkFacts = false, nil
+  ctx.LinkTooltip = function()
+    if not linkRead then
+      linkFacts = Recollect.Facts.Tooltip.FromLink(stack.link)
+      linkRead = true
+    end
+    return linkFacts
+  end
   local tipRead, tipFacts = false, nil
   ctx.Tooltip = function()
     if not tipRead then
       if other then
-        tipFacts = OtherTooltip(stack, facts)
+        tipFacts = OtherTooltip(stack, facts, ctx.LinkTooltip)
       elseif not ctx.live then
-        tipFacts = StoredTooltip(stack, facts)
+        tipFacts = StoredTooltip(stack, facts, ctx.LinkTooltip)
       else
         tipFacts = Recollect.Facts.Tooltip.FromBagSlot(bagID, slot)
       end
@@ -172,13 +202,22 @@ end
 -- Snapshot freshness
 -------------------------------------------------------------------------------
 
+-- A read's slots and how many there are; none for a read whose saved form
+-- is damaged (no slot table, or a slot count that isn't a number), so a
+-- stored snapshot is never indexed blind
+local function SlotsOf(read)
+  if type(read) ~= "table" or type(read.slots) ~= "table" or not IsFiniteNumber(read.numSlots) then return {}, 0 end
+  return read.slots, read.numSlots
+end
+
 -- Totals(reads): { [itemID] = count } summed over a list of container reads
 function Rows.Totals(reads)
   local totals = {}
   for _, read in ipairs(reads) do
-    for slot = 1, read.numSlots or 0 do
-      local stack = read.slots and read.slots[slot]
-      if stack and IsPositiveID(stack.itemID) then
+    local slots, numSlots = SlotsOf(read)
+    for slot = 1, numSlots do
+      local stack = slots[slot]
+      if type(stack) == "table" and IsPositiveID(stack.itemID) then
         totals[stack.itemID] = (totals[stack.itemID] or 0) + (stack.count or 1)
       end
     end
@@ -435,10 +474,10 @@ local function AddRow(out, stack, source, slot, stale)
 end
 
 local function AddSource(out, source, stale)
-  local read = source.read
-  for slot = 1, read.numSlots or 0 do
-    local stack = read.slots[slot]
-    if stack then AddRow(out, stack, source, slot, stale) end
+  local slots, numSlots = SlotsOf(source.read)
+  for slot = 1, numSlots do
+    local stack = slots[slot]
+    if type(stack) == "table" then AddRow(out, stack, source, slot, stale) end
   end
 end
 
@@ -545,7 +584,7 @@ local function OtherSources()
   return sources
 end
 
-function Rows.Build()
+local function BuildRows()
   local out = {}
   local bagSources, bagTotals = BagSources()
   for _, source in ipairs(bagSources) do AddSource(out, source, {}) end
@@ -561,6 +600,15 @@ function Rows.Build()
   if Config.Get(Config.Options.LIST_OTHERS) == true then
     for _, source in ipairs(OtherSources()) do AddSource(out, source, {}) end
   end
+  return out
+end
+
+-- Every row the list shows; each owner read once for the build (BuildRows)
+function Rows.Build()
+  buildOwners = {}
+  local ok, out = pcall(BuildRows)
+  buildOwners = nil
+  if not ok then error(out, 0) end
   return out
 end
 
@@ -581,8 +629,9 @@ function Rows.Locate(pinned)
     stale = Rows.BankFreshness(sources, bagTotals)
   end
   for _, source in ipairs(sources) do
-    local stack = source.read.bagID == pinned.bagID and source.read.slots and source.read.slots[pinned.slot]
-    if stack and stack.itemID == pinned.itemID then
+    local slots = source.read.slots
+    local stack = source.read.bagID == pinned.bagID and type(slots) == "table" and slots[pinned.slot]
+    if type(stack) == "table" and stack.itemID == pinned.itemID then
       return { stack = stack, live = source.live == true, changed = source.changed == true, stale = stale[stack.itemID],
         asOf = source.asOf }
     end
