@@ -113,4 +113,4 @@ Recollect reads your collections, quests, achievements, bags and bank live from 
 
 ## License
 
-Copyright (C) 2026 Cobanyte. Released under the GNU General Public License, version 2.
+Copyright (C) 2026-2027 Cobanyte. Released under the GNU General Public License, version 2.

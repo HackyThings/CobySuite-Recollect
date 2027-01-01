@@ -89,12 +89,58 @@ local owed = {}
 -------------------------------------------------------------------------------
 -- Storage
 -------------------------------------------------------------------------------
+-- RenumberWarband(db): a patch can move the warband tabs' container IDs
+-- (12.1.7 moved tab 1 from 12 to 15), which leaves the stored tabs under IDs
+-- that now name other tabs. The stored tab list starts at tab 1, so its
+-- lowest ID says which numbering the store uses; each tab, its name and its
+-- read move by the difference. Entries the current numbering has no warband
+-- tab for (left behind by a bank read after the patch) are dropped, and so
+-- are warband tabs that older data kept under a character, whose IDs would
+-- now read as that character's own bank tabs.
+local function RenumberWarband(db)
+  local first
+  for _, bagID in ipairs(type(db.warbandTabs) == "table" and db.warbandTabs or {}) do
+    if type(bagID) == "number" and (not first or bagID < first) then first = bagID end
+  end
+  if not first then return end
+  -- never down: a list that starts later than tab 1 is today's, in part
+  local shift = math.max(0, Locations.FIRST_WARBAND_TAB - first)
+  local function Moved(from)
+    local to = {}
+    for bagID, value in pairs(from) do
+      local newID = type(bagID) == "number" and bagID + shift or nil
+      if Locations.KindOf(newID) == Locations.KIND_WARBAND then to[newID] = value end
+    end
+    return to
+  end
+  db.warband = Moved(db.warband)
+  if shift == 0 then return end
+  for _, char in pairs(db.characters) do
+    local locations = type(char) == "table" and char.locations
+    if type(locations) == "table" then
+      for bagID in pairs(locations) do
+        if type(bagID) == "number" and bagID >= first then locations[bagID] = nil end
+      end
+    end
+  end
+  for bagID, entry in pairs(db.warband) do
+    if type(entry) == "table" and type(entry.read) == "table" then entry.read.bagID = bagID end
+  end
+  if type(db.warbandTabNames) == "table" then db.warbandTabNames = Moved(db.warbandTabNames) end
+  local tabs = {}
+  for _, bagID in ipairs(db.warbandTabs) do
+    if type(bagID) == "number" then tabs[#tabs + 1] = bagID + shift end
+  end
+  db.warbandTabs = tabs
+end
+
 -- Normalize(db): the tables this module owns, repaired in place; any other
 -- key (the Lab's) is left as it is
 function Snapshots.Normalize(db)
   if type(db.characters) ~= "table" then db.characters = {} end
   if type(db.warband) ~= "table" then db.warband = {} end
   if type(db.schema) ~= "number" then db.schema = SCHEMA end
+  RenumberWarband(db)
   return db
 end
 

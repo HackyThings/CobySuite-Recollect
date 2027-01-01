@@ -14,6 +14,19 @@
 -------------------------------------------------------------------------------
 Recollect.Data.Changelog = {
   {
+    version = "1.0.7",
+    title = "Patch 12.1.7 and its new bank tabs",
+    date = "2026-12-31",
+    changed = {
+      "Updated for patch 12.1.7",
+      "Curators: on 1.0.3 or older, update to send your findings",
+    },
+    fixed = {
+      "New bank tabs: your bank's 7 to 9 and the warband bank's 6 to 9",
+      "Warband bank: remembered items are back under the right tab",
+    },
+  },
+  {
     version = "1.0.6",
     title = "Where 6,000 more items come from",
     date = "2026-10-25",

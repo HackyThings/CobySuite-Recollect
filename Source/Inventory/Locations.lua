@@ -1,9 +1,10 @@
 -------------------------------------------------------------------------------
--- Locations: where an item can sit, by container ID (Enum.BagIndex, 12.1)
+-- Locations: where an item can sit, by container ID (Enum.BagIndex, 12.1.7)
 --
 --   bags     0 to 5    Backpack, Bag_1 to Bag_4, ReagentBag
---   bank     6 to 11   CharacterBankTab_1 to _6
---   warband  12 to 16  AccountBankTab_1 to _5
+--   bank     6 to 14   CharacterBankTab_1 to _9
+--   warband  15 to 23  AccountBankTab_1 to _9 (12 to 16, _1 to _5, before
+--            12.1.7; Snapshots.Normalize moves tabs stored under those)
 --
 -- Which bank tabs exist comes from C_Bank.FetchPurchasedBankTabIDs per bank
 -- type, and their names from FetchPurchasedBankTabData. Nothing here touches
@@ -20,9 +21,9 @@ local BankType = Enum and Enum.BankType or {}
 Locations.BACKPACK = BagIndex.Backpack or 0
 Locations.REAGENT_BAG = BagIndex.ReagentBag or 5
 Locations.FIRST_BANK_TAB = BagIndex.CharacterBankTab_1 or 6
-Locations.LAST_BANK_TAB = BagIndex.CharacterBankTab_6 or 11
-Locations.FIRST_WARBAND_TAB = BagIndex.AccountBankTab_1 or 12
-Locations.LAST_WARBAND_TAB = BagIndex.AccountBankTab_5 or 16
+Locations.LAST_BANK_TAB = BagIndex.CharacterBankTab_9 or BagIndex.CharacterBankTab_6 or 14
+Locations.FIRST_WARBAND_TAB = BagIndex.AccountBankTab_1 or 15
+Locations.LAST_WARBAND_TAB = BagIndex.AccountBankTab_9 or BagIndex.AccountBankTab_5 or 23
 
 Locations.BANK_TYPE_CHARACTER = BankType.Character or 0
 Locations.BANK_TYPE_ACCOUNT = BankType.Account or 2

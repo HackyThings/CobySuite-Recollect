@@ -30,14 +30,15 @@
 --
 -- Compressed pulls (Task #419, an addition inside protocol 2): a curator
 -- that can compress lists the codecs it can send in its R (CAPS, the 15th
--- field), and the author may name one in Q's 6th field: "z", the CBOR
+-- field), and the author names one in Q's 6th field: "z", the CBOR
 -- Deflated (CompressString, raw RFC 1951) then Base64 in D parts, or "b",
 -- the Deflated bytes in the binary form (Stuff: every byte but NUL travels
 -- as it is, which game read V1 measured) in B parts. S then carries a 6th
--- field, the CBOR's size before compression. A Q without a codec is
--- answered exactly as before, so a curator in a plain pull is byte for byte
--- a released one, and a released curator never sees a 6-field Q (the author
--- sends one only after a 15-field R). Only the author decompresses, with
+-- field, the CBOR's size before compression. Since Task #420 every pull is
+-- compressed: a Q without a codec is refused "codec", and the author pulls
+-- no curator whose R lists none (Recollect 1.0.3 or older never sees a
+-- 6-field Q, since the author sends one only after a 15-field R). Only the
+-- author decompresses, with
 -- its own bounded inflater, never DecompressString (review PAY-02: a
 -- receiver that decompresses without a bound can be made to expand a small
 -- payload without end).
@@ -108,8 +109,8 @@ Protocol.KIND_WORDS = { H = "a presence check", R = "a presence answer", O = "an
 
 -- How many fields each type has after the header (a D's or B's payload is
 -- last); fewer are read too (SHAPES' older): an R of 14 (before Task #419)
--- or 12 (before Task #299), a Q of 6 (no pull session) or 5 (a plain pull
--- too), an S of 5 (a plain pull)
+-- or 12 (before Task #299), a Q of 6 (no pull session) or 5 (no codec,
+-- refused since Task #420), an S of 5 (a refusal)
 Protocol.FIELDS = { H = 6, R = 15, O = 5, Q = 7, S = 6, D = 3, B = 3, N = 2, K = 3, V = 5, X = 2, L = 1 }
 
 -- The codecs (Task #419): "z" Deflate then Base64 in D parts, "b" Deflate
@@ -317,10 +318,11 @@ Protocol.SHAPES = {
   L = { to = TO_AUTHOR, Protocol.IsCuratorID },
   -- request, outdated, store, pinned, large, then (Task #419) the codec,
   -- then (Task #519) whether it starts a pull: a Q to a curator without
-  -- the session cap stops after the codec, a plain one after large
+  -- the session cap stops after the codec; one of 5, with no codec, is read
+  -- so that it is refused (Task #420), never dropped unanswered
   Q = { to = TO_CURATOR, Protocol.IsRequest, FLAG, Protocol.IsStore, FLAG, FLAG, CODEC, FLAG, older = { 6, 5 } },
-  -- request, parts, bytes, checksum, info, then (a compressed pull only)
-  -- the CBOR's size before compression
+  -- request, parts, bytes, checksum, info, then (a pull that starts) the
+  -- CBOR's size before compression; a refusal stops after info
   S = { to = TO_AUTHOR, Protocol.IsRequest, Digits(6), Digits(9), Optional(CHECKSUM), Info, Digits(6), older = { 5 } },
   D = { to = TO_AUTHOR, Protocol.IsRequest, Digits(6), Base64 },
   B = { to = TO_AUTHOR, Protocol.IsRequest, Digits(6), Binary },
@@ -525,39 +527,34 @@ function Protocol.Unstuff(text, max)
 end
 
 -- Pack(tbl, codec): the payload as sent and its size in CBOR bytes, or nil
--- and why. No codec (nil or ""): Base64 of the CBOR, as every pull before
--- Task #419; "z" Base64 of the Deflated CBOR; "b" the Deflated CBOR in the
--- binary form
+-- and why: "z" Base64 of the Deflated CBOR; "b" the Deflated CBOR in the
+-- binary form; anything else (no codec included, since Task #420) packs
+-- nothing ("codec")
 function Protocol.Pack(tbl, codec)
+  if not Protocol.IsCodec(codec) then return nil, "codec" end
   local seams = Protocol.seams
   local ok, serialized = pcall(seams.Serialize, tbl)
   if not ok or type(serialized) ~= "string" then return nil, "serialize failed" end
-  local bytes = serialized
-  if codec ~= nil and codec ~= "" then
-    if not Protocol.IsCodec(codec) then return nil, "codec" end
-    local okZ, compressed = pcall(seams.Compress, serialized)
-    if not okZ or type(compressed) ~= "string" then return nil, "compress failed" end
-    if codec == "b" then return Protocol.Stuff(compressed), #serialized end
-    bytes = compressed
-  end
-  local okEnc, encoded = pcall(seams.Encode64, bytes)
+  local okZ, compressed = pcall(seams.Compress, serialized)
+  if not okZ or type(compressed) ~= "string" then return nil, "compress failed" end
+  if codec == "b" then return Protocol.Stuff(compressed), #serialized end
+  local okEnc, encoded = pcall(seams.Encode64, compressed)
   if not okEnc or type(encoded) ~= "string" then return nil, "encode failed" end
   return encoded, #serialized
 end
 
--- Wire(text, codec, maxRaw): the bytes a payload as sent carries (Base64
--- decoded, or the binary form undone), or nil and why; the received size
--- is checked first. Plain (no codec), they are the CBOR, at most maxRaw
--- (default BLOCK_RAW); compressed, the Deflate stream, which only the
--- author's bounded inflater reads
+-- Wire(text, codec, maxRaw): the Deflate stream a payload as sent carries
+-- (Base64 decoded, or the binary form undone), which only the author's
+-- bounded inflater reads, or nil and why; the received size is checked
+-- first (maxRaw defaults to BLOCK_RAW), and no codec reads nothing (Task #420)
 function Protocol.Wire(text, codec, maxRaw)
+  if not Protocol.IsCodec(codec) then return nil, "codec" end
   maxRaw = maxRaw or Protocol.BLOCK_RAW
   local wireMax = Protocol.EncodedSize(maxRaw)
   if type(text) ~= "string" or #text > wireMax then return nil, "too large" end
   if codec == "b" then return Protocol.Unstuff(text, wireMax) end
   local ok, bytes = pcall(Protocol.seams.Decode64, text)
   if not ok or type(bytes) ~= "string" then return nil, "decode failed" end
-  if (codec == nil or codec == "") and #bytes > maxRaw then return nil, "block too large" end
   return bytes
 end
 
@@ -573,19 +570,6 @@ function Protocol.Read(raw, preflight, maxRaw)
   local okDes, value = pcall(Protocol.seams.Deserialize, raw)
   if not okDes or type(value) ~= "table" then return nil, "deserialize failed" end
   return value
-end
-
--- Unpack(text, preflight, maxRaw): a plain payload's table, or nil and why
--- (Wire then Read). maxRaw defaults to BLOCK_RAW. Also the CBOR itself
-function Protocol.Unpack(text, preflight, maxRaw)
-  maxRaw = maxRaw or Protocol.BLOCK_RAW
-  if type(text) ~= "string" or #text > Protocol.EncodedSize(maxRaw) then return nil, "too large" end
-  if type(preflight) ~= "function" then return nil, "no preflight scanner" end
-  local raw, why = Protocol.Wire(text, nil, maxRaw)
-  if not raw then return nil, why end
-  local value, whyRead = Protocol.Read(raw, preflight, maxRaw)
-  if not value then return nil, whyRead end
-  return value, raw
 end
 
 -- The chunk size for a request's D or B messages (the header takes the

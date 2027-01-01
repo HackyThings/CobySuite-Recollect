@@ -367,7 +367,8 @@ local FORMAT_SAMPLES = {
 -- The shorter forms older clients still send, which the decoder reads too
 -- (SHAPES' older): an R of 14 fields (before Task #419) and of 12 (before
 -- Task #299), a Q of 6 (to a curator without the pull-session cap, Task
--- #519), and a Q and an S of 5 (a plain pull, as before Task #419)
+-- #519), a Q of 5 (no codec: decoded so that it is refused, Task #420) and
+-- an S of 5 (a refusal)
 local FORMAT_OLDER = {
   R = {
     { "AUTHOR", "0123456789ab", "abcdef0123456789", "0.0.3", "2026.09.30.4", "8", "2", "", "on", "idle", "0", "0", "", "none", "" },

@@ -25,11 +25,11 @@
 --      a quest base that fits only a large pull refuses "large") with the
 --      contexts and quest entries they name is packed, the S announces the
 --      chunk count, size, checksum and how many observations are left for
---      the next pull, and the D chunks follow at the adaptive rate. A Q
---      naming a codec (Task #419) gets the block Deflated, its S a sixth
---      field (the CBOR's size), its parts D in Base64 ("z") or B in the
---      binary form ("b"); a Q without one, exactly a released curator's
---      answer. Q also
+--      the next pull, and the D chunks follow at the adaptive rate. Q
+--      names a codec (Task #419): the block is Deflated, its S carries a
+--      sixth field (the CBOR's size), its parts go as D in Base64 ("z") or
+--      B in the binary form ("b"); a Q without one is refused "codec"
+--      (Task #420: every pull is compressed). Q also
 --      hands out the store token the payload carries back, and the
 --      author's pin hint (Store.SetPinned). A
 --      new Q replaces a transfer only waiting for its K. With "Ask me
@@ -535,22 +535,24 @@ end
 -- PackBlock(opts): the snapshot, what it holds, how many are left, its
 -- payload and its size in CBOR bytes, halving the observations until it
 -- packs within the block's bytes (LARGE_RAW for a large pull); nil and the
--- refusal's word otherwise. A compressed pull (opts.codec, Task #419) packs
--- the same block: the CBOR's size decides as in a plain one, and the payload
--- as sent must also fit what the author receives for such a block (the
--- binary form's worst case is twice the size). Start calls it through the
--- module, so a development timing probe reaches it (Task #294)
+-- refusal's word otherwise. The block is compressed with opts.codec (Task
+-- #419; a pull names one since Task #420): the CBOR's size decides, and the
+-- payload as sent must also fit what the author receives for such a block
+-- (the binary form's worst case is twice the size); a caller naming none
+-- (the development timing benchmark) packs Base64 Deflate, "z". Start calls
+-- it through the module, so a development timing probe reaches it (Task #294)
 function Sharing.PackBlock(opts)
+  local codec = opts.codec or "z"
   local maxRaw = opts.large and Protocol.LARGE_RAW or Protocol.BLOCK_RAW
   local wireMax = Protocol.EncodedSize(maxRaw)
   local limit = Protocol.OBSERVATIONS
   while true do
     local snapshot, pending, left = Sharing.Snapshot(limit, opts.store, opts.except)
     if not next(snapshot.records) and not next(snapshot.confirms) and not next(snapshot.notes) then return nil, "empty" end
-    local payload, raw = Protocol.Pack(snapshot, opts.codec)
+    local payload, raw = Protocol.Pack(snapshot, codec)
     -- a codec that failed here is the codec's, which the author retries
-    -- (plain after a few), never a reason to stop the collection
-    if not payload then return nil, (opts.codec and raw == "compress failed") and "codec" or "pack" end
+    -- (another codec after a few), never a reason to stop the collection
+    if not payload then return nil, (raw == "compress failed" or raw == "codec") and "codec" or "pack" end
     if raw <= maxRaw and #payload <= wireMax then return snapshot, pending, left, payload, raw end
     -- a frozen block goes whole, and one observation is as small as it gets:
     -- what's left needs a large pull
@@ -610,6 +612,10 @@ function Sharing.Start(request, mode, sender, localOnly, opts)
     return false
   end
   opts = opts or {}
+  -- the codec Q named (OnRequest refuses a Q without one); a start made
+  -- with none packs as PackBlock does
+  local codec = Protocol.IsCodec(opts.codec) and opts.codec or "z"
+  opts.codec = codec
   if not OpenSession(request, mode, sender, localOnly, opts) then return false end
   local snapshot, pending, left, payload, raw = Sharing.PackBlock(opts)
   if not snapshot then
@@ -626,7 +632,6 @@ function Sharing.Start(request, mode, sender, localOnly, opts)
     if Sharing.OnChanged then pcall(Sharing.OnChanged) end
     return false
   end
-  local codec = Protocol.IsCodec(opts.codec) and opts.codec or nil
   transfer = { request = request, mode = mode, sender = sender, pending = pending, payload = payload,
     chunks = Protocol.Chunks(payload, request), checksum = Protocol.Checksum(payload), sent = 0, localOnly = localOnly,
     kind = Protocol.DataKind(codec), codec = codec, session = opts.except ~= nil, taken = Observations(snapshot),
@@ -641,16 +646,11 @@ function Sharing.Start(request, mode, sender, localOnly, opts)
   Remember("Started", request, sender, mode, snapshot, #payload, #transfer.chunks, localOnly)
   Host.Log("Curator collection %s for %s: %d findings, %d stamps, %d notes, %d bytes in %d parts%s%s", tostring(request),
     tostring(sender), Count(snapshot.records), Count(snapshot.confirms), Count(snapshot.notes), #payload, #transfer.chunks,
-    codec and (" (compressed, %s, from %d bytes)"):format(codec, raw) or "", localOnly and " (on this client)" or "")
+    (" (compressed, %s, from %d bytes)"):format(codec, raw), localOnly and " (on this client)" or "")
   local info = ("records:%d,confirms:%d,notes:%d,more:%d"):format(Count(snapshot.records), Count(snapshot.confirms),
     Count(snapshot.notes), left)
-  -- a plain pull's S is today's five fields; a compressed one adds the
-  -- CBOR's size before compression (Task #419)
-  if codec then
-    SendTo(sender, localOnly, "S", mode, request, #transfer.chunks, #payload, transfer.checksum, info, raw)
-  else
-    SendTo(sender, localOnly, "S", mode, request, #transfer.chunks, #payload, transfer.checksum, info)
-  end
+  -- S carries the CBOR's size before compression (Task #419)
+  SendTo(sender, localOnly, "S", mode, request, #transfer.chunks, #payload, transfer.checksum, info, raw)
   for seq = 1, #transfer.chunks do SendChunk(seq) end
   if mode == Protocol.LIVE and not localOnly then
     if announce then
@@ -669,7 +669,8 @@ end
 function Sharing.OnRequest(msg)
   if not Curator.Main.Available() or not FromAuthor(msg) then return end
   local request = msg.fields[1]
-  -- codec: Q's sixth field (Task #419), nil from a plain pull's five
+  -- codec: Q's sixth field (Task #419), nil from a five-field Q (an
+  -- uncompressed pull, refused since Task #420)
   -- session: Q's seventh (Task #519), nil from a Q of six or five
   local opts = { store = msg.fields[3], large = msg.fields[5] == "1", codec = msg.fields[6] ~= "" and msg.fields[6] or nil,
     session = msg.fields[7] }
@@ -680,6 +681,13 @@ function Sharing.OnRequest(msg)
     Refuse(request, msg.mode, "busy", localOnly, msg.sender)
     return
   end
+  -- no codec (every pull is compressed, Task #420), or one this client
+  -- can't send (the author picks only from R's caps): refused before it
+  -- replaces a transfer waiting for its K
+  if not Protocol.IsCodec(opts.codec) or not Protocol.Caps():find(opts.codec, 1, true) then
+    Refuse(request, msg.mode, "codec", localOnly, msg.sender)
+    return
+  end
   if transfer then
     Transport.Drop(transfer.request)
     Remember("Replaced", transfer.request)
@@ -688,11 +696,6 @@ function Sharing.OnRequest(msg)
   local state = Sharing.State()
   if state == "off" or state == "nodata" then
     Refuse(request, msg.mode, state, localOnly, msg.sender)
-    return
-  end
-  -- a codec this client can't send (the author picks only from R's caps)
-  if opts.codec and not Protocol.Caps():find(opts.codec, 1, true) then
-    Refuse(request, msg.mode, "codec", localOnly, msg.sender)
     return
   end
   -- a later block of a pull this client no longer holds is refused at once,

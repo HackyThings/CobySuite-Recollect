@@ -4,6 +4,17 @@ All notable changes to Recollect are documented here. Format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-31
+
+### Fixed
+
+- **The bank tabs added in patch 12.1.7 are read:** items in your bank's tabs 7 to 9 and the warband bank's tabs 6 to 9 now show up like the rest. What Recollect remembered of your warband bank from before the patch is back under the right tab, without opening the bank first.
+
+### Changed
+
+- Updated for World of Warcraft patch 12.1.7.
+- **Curator findings are always sent compressed:** curators on Recollect 1.0.3 or older need to update before the author can collect their findings. Nothing is lost meanwhile: your findings wait and are collected after you update.
+
 ## [1.0.6] - 2026-10-25
 
 ### Added
@@ -224,7 +235,8 @@ The first release of Recollect: what every item in your bags, bank and warband b
 
 - **Settings, a guide and a changelog.** `/rec settings` (also a right-click on the minimap button or Options > AddOns), `/rec guide`, which opens by itself on your first login, and `/rec changelog`.
 
-[Unreleased]: https://github.com/HackyThings/CobySuite-Recollect/compare/v1.0.6...HEAD
+[Unreleased]: https://github.com/HackyThings/CobySuite-Recollect/compare/v1.0.7...HEAD
+[1.0.7]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.7
 [1.0.6]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.6
 [1.0.5]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.5
 [1.0.4]: https://github.com/HackyThings/CobySuite-Recollect/releases/tag/v1.0.4
